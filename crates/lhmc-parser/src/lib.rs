@@ -1983,9 +1983,9 @@ mod tests {
 
     #[test]
     fn parses_standard_movie_and_franchise_collection() {
-        let root = PathBuf::from(r"D:\Filme");
+        let root = PathBuf::from("/media/Filme");
         let file = root.join(
-            r"Der Herr Der Ringe\Der Herr Der Ringe - Die Gefährten (Special Extended Edition) (2001).mkv",
+            "Der Herr Der Ringe/Der Herr Der Ringe - Die Gefährten (Special Extended Edition) (2001).mkv",
         );
         let p = parse_media_path(&root, &file, LibraryHint::Movie);
         assert_eq!(p.kind, MediaKind::Movie);
@@ -1997,8 +1997,8 @@ mod tests {
 
     #[test]
     fn parses_genre_and_gesehen_folders() {
-        let root = PathBuf::from(r"D:\Film-serie");
-        let file = root.join(r"Action gesehen\Dead.of.Winter.-.Eisige.Stille.2025.1080p\Dead.of.Winter.2025.1080p.mkv");
+        let root = PathBuf::from("/media/Film-serie");
+        let file = root.join("Action gesehen/Dead.of.Winter.-.Eisige.Stille.2025.1080p/Dead.of.Winter.2025.1080p.mkv");
         let p = parse_media_path(&root, &file, LibraryHint::Mixed);
         assert_eq!(p.kind, MediaKind::Movie);
         assert_eq!(p.title, "Dead of Winter");
@@ -2023,13 +2023,13 @@ mod tests {
     }
 
     #[test]
-    fn parses_anime_books_audiobooks_music_musicvideos_and_canon_r5_raw() {
-        let root_e = PathBuf::from(r"E:\");
+    fn parses_anime_books_audiobooks_music_musicvideos_and_camera_raw() {
+        let root_e = PathBuf::from("/media/Mixed");
 
         // Book (.epub with leading `!`)
         let book = parse_media_path(
             &root_e,
-            &root_e.join(r"Bücher\!Ellis, Bret Easton - American Psycho.epub"),
+            &root_e.join("Bücher/!Ellis, Bret Easton - American Psycho.epub"),
             LibraryHint::Mixed,
         );
         assert_eq!(book.kind, MediaKind::Book);
@@ -2039,7 +2039,7 @@ mod tests {
         // Audiobook
         let ab = parse_media_path(
             &root_e,
-            &root_e.join(r"Hörbücher\Timur Vermes - Er Ist Wieder Da\CD1\01 - Kapitel 1.mp3"),
+            &root_e.join("Hörbücher/Timur Vermes - Er Ist Wieder Da/CD1/01 - Kapitel 1.mp3"),
             LibraryHint::Mixed,
         );
         assert_eq!(ab.kind, MediaKind::Audiobook);
@@ -2051,7 +2051,7 @@ mod tests {
         // Music
         let mus = parse_media_path(
             &root_e,
-            &root_e.join(r"Musik\Alligatoah\Triebwerke (2013)\03 - Willst Du.flac"),
+            &root_e.join("Musik/Alligatoah/Triebwerke (2013)/03 - Willst Du.flac"),
             LibraryHint::Mixed,
         );
         assert_eq!(mus.kind, MediaKind::Music);
@@ -2063,7 +2063,7 @@ mod tests {
         // Music video
         let mv = parse_media_path(
             &root_e,
-            &root_e.join(r"Musikvideos\Alexander Marcus - Homo Dance.mp4"),
+            &root_e.join("Musikvideos/Alexander Marcus - Homo Dance.mp4"),
             LibraryHint::Mixed,
         );
         assert_eq!(mv.kind, MediaKind::MusicVideo);
@@ -2073,7 +2073,7 @@ mod tests {
         // Anime folder with comma
         let anime = parse_media_path(
             &root_e,
-            &root_e.join(r"Anime, Zeichentrick, Animiert\Sousou no Frieren\[SubsPlease] Sousou no Frieren - 01 (1080p) [A1B2C3D4].mkv"),
+            &root_e.join("Anime, Zeichentrick, Animiert/Sousou no Frieren/[SubsPlease] Sousou no Frieren - 01 (1080p) [A1B2C3D4].mkv"),
             LibraryHint::Mixed,
         );
         assert_eq!(anime.kind, MediaKind::Anime);
@@ -2081,10 +2081,10 @@ mod tests {
         assert_eq!(anime.episode, Some(1));
 
         // Camera RAW inside `2025/01 Januar/25.01.25 Shoot A/RAW/_5I_0677.CR3`
-        let root_f = PathBuf::from(r"F:\Camera RAW Photos");
+        let root_f = PathBuf::from("/media/Camera RAW Photos");
         let cr3 = parse_media_path(
             &root_f,
-            &root_f.join(r"2025\01 Januar\25.01.25 Shoot A\RAW\_5I_0677.CR3"),
+            &root_f.join("2025/01 Januar/25.01.25 Shoot A/RAW/_5I_0677.CR3"),
             LibraryHint::Photo,
         );
         assert_eq!(cr3.kind, MediaKind::Photo);
@@ -2096,7 +2096,7 @@ mod tests {
         // Camera video clip inside photo folder -> MUST become `home_video`, NEVER `movie`!
         let r5_vid = parse_media_path(
             &root_f,
-            &root_f.join(r"2025\11 November\19.11.25 Vacation\Videos\12.mp4"),
+            &root_f.join("2025/11 November/19.11.25 Vacation/Videos/12.mp4"),
             LibraryHint::Photo,
         );
         assert_eq!(r5_vid.kind, MediaKind::HomeVideo);
@@ -2106,10 +2106,10 @@ mod tests {
         assert_eq!(r5_vid.track_number, Some(12));
         assert_eq!(r5_vid.canonical_key, "home_video:2025/11-november/19-11-25-vacation");
 
-        // Extracted camera WAV audio inside F:\Camera RAW Photos -> Audio (NOT Musik!)
+        // Extracted camera WAV audio inside Camera RAW Photos -> Audio (NOT Musik!)
         let r5_wav = parse_media_path(
             &root_f,
-            &root_f.join(r"2024\11 November\07.11.2024 Live Session\Video\IMG_7992 Audio Extrahiert.wav"),
+            &root_f.join("2024/11 November/07.11.2024 Live Session/Video/IMG_7992 Audio Extrahiert.wav"),
             LibraryHint::Photo,
         );
         assert_eq!(r5_wav.kind, MediaKind::Audio);
@@ -2118,22 +2118,22 @@ mod tests {
         assert_eq!(r5_wav.year, Some(2024));
         assert_eq!(r5_wav.canonical_key, "audio:2024/11-november/07-11-2024-live-session");
 
-        // Regular music tracks with "Recording" / "Diktator" / "Tonspur" in E:\Musik stay Music!
+        // Regular music tracks with "Recording" / "Diktator" / "Tonspur" stay Music!
         let metal = parse_media_path(
             &root_e,
-            &root_e.join(r"Musik\Amon Amarth\Once Sent from the Golden Hall [Sunlight Recording][].mp3"),
+            &root_e.join("Musik/Amon Amarth/Once Sent from the Golden Hall [Sunlight Recording][].mp3"),
             LibraryHint::Mixed,
         );
         assert_eq!(metal.kind, MediaKind::Music);
         let dikt = parse_media_path(
             &root_e,
-            &root_e.join(r"Musik\Nachtmahr\Tanzdiktator.mp3"),
+            &root_e.join("Musik/Nachtmahr/Tanzdiktator.mp3"),
             LibraryHint::Mixed,
         );
         assert_eq!(dikt.kind, MediaKind::Music);
         let ton = parse_media_path(
             &root_e,
-            &root_e.join(r"Musik\BBou\Legospielen feat. Tonspur.mp3"),
+            &root_e.join("Musik/BBou/Legospielen feat. Tonspur.mp3"),
             LibraryHint::Mixed,
         );
         assert_eq!(ton.kind, MediaKind::Music);
@@ -2141,29 +2141,29 @@ mod tests {
 
     #[test]
     fn groups_all_real_world_anime_and_series_episode_patterns() {
-        let root_e = PathBuf::from(r"E:\");
-        let root_g = PathBuf::from(r"G:\Serien");
-        let root_d = PathBuf::from(r"D:\Film-serie");
+        let root_e = PathBuf::from("/media/Mixed");
+        let root_g = PathBuf::from("/media/Serien");
+        let root_d = PathBuf::from("/media/Film-serie");
 
         // 1. Shin Chan E067 & E068 -> SAME single Anime card
-        let sc1 = parse_media_path(&root_e, &root_e.join(r"Anime_Collection\ShinChan\Shin.Chan.E067.German.dTV.XviD-BS.AE.avi"), LibraryHint::Mixed);
-        let sc2 = parse_media_path(&root_e, &root_e.join(r"Anime_Collection\ShinChan\Shin.Chan.E068.German.dTV.XviD-BS.AE.avi"), LibraryHint::Mixed);
+        let sc1 = parse_media_path(&root_e, &root_e.join("Anime_Collection/ShinChan/Shin.Chan.E067.German.dTV.XviD-BS.AE.avi"), LibraryHint::Mixed);
+        let sc2 = parse_media_path(&root_e, &root_e.join("Anime_Collection/ShinChan/Shin.Chan.E068.German.dTV.XviD-BS.AE.avi"), LibraryHint::Mixed);
         assert_eq!(sc1.canonical_key, "anime:shinchan");
         assert_eq!(sc1.canonical_key, sc2.canonical_key);
         assert_eq!(sc1.episode, Some(67));
         assert_eq!(sc2.episode, Some(68));
 
         // 2. elfen_lied_-_01.mkv -> grouped under Elfenlied
-        let el1 = parse_media_path(&root_e, &root_e.join(r"Anime_Collection\Elfenlied\elfen_lied_-_01.mkv"), LibraryHint::Mixed);
-        let el2 = parse_media_path(&root_e, &root_e.join(r"Anime_Collection\Elfenlied\elfen_lied_-_02.mkv"), LibraryHint::Mixed);
+        let el1 = parse_media_path(&root_e, &root_e.join("Anime_Collection/Elfenlied/elfen_lied_-_01.mkv"), LibraryHint::Mixed);
+        let el2 = parse_media_path(&root_e, &root_e.join("Anime_Collection/Elfenlied/elfen_lied_-_02.mkv"), LibraryHint::Mixed);
         assert_eq!(el1.canonical_key, "anime:elfenlied");
         assert_eq!(el1.canonical_key, el2.canonical_key);
         assert_eq!(el1.episode, Some(1));
         assert_eq!(el2.episode, Some(2));
 
         // 3. Stargate SG1 nested folder with `E01 & E02` and `E06 - 200`
-        let sg1 = parse_media_path(&root_g, &root_g.join(r"Stargate\Stargate SG1\Staffel 8\E01 & E02 - Neue Machtverhaeltnisse Teil 1 - 2.avi"), LibraryHint::Series);
-        let sg2 = parse_media_path(&root_g, &root_g.join(r"Stargate\Stargate SG1\Staffel 10\E06 - 200.avi"), LibraryHint::Series);
+        let sg1 = parse_media_path(&root_g, &root_g.join("Stargate/Stargate SG1/Staffel 8/E01 & E02 - Neue Machtverhaeltnisse Teil 1 - 2.avi"), LibraryHint::Series);
+        let sg2 = parse_media_path(&root_g, &root_g.join("Stargate/Stargate SG1/Staffel 10/E06 - 200.avi"), LibraryHint::Series);
         assert_eq!(sg1.canonical_key, "series:stargate-sg1");
         assert_eq!(sg2.canonical_key, "series:stargate-sg1");
         assert_eq!(sg1.season, Some(8));
@@ -2173,36 +2173,36 @@ mod tests {
         assert_eq!(sg2.episode, Some(6));
 
         // 4. Irgendwie und Sowieso `E01 - Ringo.avi`
-        let ius = parse_media_path(&root_g, &root_g.join(r"Irgendwie und Sowieso\E01 - Ringo.avi"), LibraryHint::Series);
+        let ius = parse_media_path(&root_g, &root_g.join("Irgendwie und Sowieso/E01 - Ringo.avi"), LibraryHint::Series);
         assert_eq!(ius.canonical_key, "series:irgendwie-und-sowieso");
         assert_eq!(ius.episode, Some(1));
 
         // 5. Death Note `36 - 1.28 28.1.avi`, Mushishi `025S.mkv`, High School DxD `S001.mp4`, DuckTales `99a`
-        let dn = parse_media_path(&root_e, &root_e.join(r"Anime, Zeichentrick, Animiert\Death Note\36 - 1.28 28.1.avi"), LibraryHint::Mixed);
+        let dn = parse_media_path(&root_e, &root_e.join("Anime, Zeichentrick, Animiert/Death Note/36 - 1.28 28.1.avi"), LibraryHint::Mixed);
         assert_eq!(dn.canonical_key, "anime:death-note");
         assert_eq!(dn.episode, Some(36));
 
-        let mush = parse_media_path(&root_e, &root_e.join(r"Anime, Zeichentrick, Animiert\Mushishi\025S.mkv"), LibraryHint::Mixed);
+        let mush = parse_media_path(&root_e, &root_e.join("Anime, Zeichentrick, Animiert/Mushishi/025S.mkv"), LibraryHint::Mixed);
         assert_eq!(mush.canonical_key, "anime:mushishi");
         assert_eq!(mush.season, Some(0));
         assert_eq!(mush.episode, Some(25));
 
-        let dxd = parse_media_path(&root_e, &root_e.join(r"Anime, Zeichentrick, Animiert\High School DxD\S001.mp4"), LibraryHint::Mixed);
+        let dxd = parse_media_path(&root_e, &root_e.join("Anime, Zeichentrick, Animiert/High School DxD/S001.mp4"), LibraryHint::Mixed);
         assert_eq!(dxd.canonical_key, "anime:high-school-dxd");
         assert_eq!(dxd.season, Some(0));
         assert_eq!(dxd.episode, Some(1));
 
-        let duck = parse_media_path(&root_e, &root_e.join(r"Anime, Zeichentrick, Animiert\DuckTales\99a (99) Die goldene Gans (Teil 1) (german).mkv"), LibraryHint::Mixed);
+        let duck = parse_media_path(&root_e, &root_e.join("Anime, Zeichentrick, Animiert/DuckTales/99a (99) Die goldene Gans (Teil 1) (german).mkv"), LibraryHint::Mixed);
         assert_eq!(duck.canonical_key, "anime:ducktales");
         assert_eq!(duck.episode, Some(99));
 
         // 6. Die Simpsons `Die Simpsons Staffel 2/Die 24 Stunden-Frist.avi`
-        let simp = parse_media_path(&root_e, &root_e.join(r"Anime, Zeichentrick, Animiert\Die Simpsons\Die Simpsons Staffel 2\Die 24 Stunden-Frist.avi"), LibraryHint::Mixed);
+        let simp = parse_media_path(&root_e, &root_e.join("Anime, Zeichentrick, Animiert/Die Simpsons/Die Simpsons Staffel 2/Die 24 Stunden-Frist.avi"), LibraryHint::Mixed);
         assert_eq!(simp.canonical_key, "anime:die-simpsons");
         assert_eq!(simp.season, Some(2));
 
         // 7. Nested scene episode folder `Anime gesehen/Hunter.x.Hunter.S01/Hunter.x.Hunter.E073.../stars-hunter.x.hunter.e073.480p.mkv`
-        let hxh = parse_media_path(&root_d, &root_d.join(r"Anime gesehen\Hunter.x.Hunter.S01\Hunter.x.Hunter.E073.Wahnsinn.x.und.x.Klarer.Verstand.German.2011.ANiME.DL.BDRiP.x264-STARS\stars-hunter.x.hunter.e073.480p.mkv"), LibraryHint::Mixed);
+        let hxh = parse_media_path(&root_d, &root_d.join("Anime gesehen/Hunter.x.Hunter.S01/Hunter.x.Hunter.E073.Wahnsinn.x.und.x.Klarer.Verstand.German.2011.ANiME.DL.BDRiP.x264-STARS/stars-hunter.x.hunter.e073.480p.mkv"), LibraryHint::Mixed);
         assert_eq!(hxh.kind, MediaKind::Anime);
         assert_eq!(hxh.canonical_key, "anime:hunter-x-hunter");
         assert_eq!(hxh.season, Some(1));

@@ -284,7 +284,10 @@ fn parse_epub_structure(archive: &mut ZipArchive<File>) -> Option<ParsedEpubStru
     if spine_paths.is_empty() {
         for i in 0..archive.len() {
             if let Ok(entry) = archive.by_index(i) {
-                let name = normalize_zip_path(entry.name());
+                let Ok(raw_name) = entry.name() else {
+                    continue;
+                };
+                let name = normalize_zip_path(&raw_name);
                 let lower = name.to_ascii_lowercase();
                 if (lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm"))
                     && !lower.contains("toc")
@@ -595,7 +598,10 @@ fn extract_epub_cover(
         let Ok(entry) = archive.by_index(i) else {
             continue;
         };
-        let name = entry.name().to_string();
+        let Ok(raw_name) = entry.name() else {
+            continue;
+        };
+        let name = raw_name.into_owned();
         let lower = name.to_ascii_lowercase();
         if !lower.ends_with(".jpg")
             && !lower.ends_with(".jpeg")
@@ -734,7 +740,10 @@ fn read_zip_bytes_case_insensitive(
         let Ok(entry) = archive.by_index(i) else {
             continue;
         };
-        if entry.name().to_ascii_lowercase() == target {
+        let Ok(raw_name) = entry.name() else {
+            continue;
+        };
+        if raw_name.to_ascii_lowercase() == target {
             if entry.size() > max_bytes {
                 return None;
             }
