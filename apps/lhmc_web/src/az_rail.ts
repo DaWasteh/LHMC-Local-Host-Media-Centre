@@ -20,6 +20,85 @@ export function letterBucket(title: string): string {
   return ch >= 'A' && ch <= 'Z' ? ch : '#';
 }
 
+const AZ_ALPHABET = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
+
+function findNearestAvailableLetter(
+  firstIndexByLetter: Map<string, number>,
+  presentLetters: string[],
+  rawIdx: number,
+): string | null {
+  const clamped = Math.max(0, Math.min(AZ_ALPHABET.length - 1, rawIdx));
+  if (firstIndexByLetter.has(AZ_ALPHABET[clamped])) return AZ_ALPHABET[clamped];
+  for (let d = 1; d < AZ_ALPHABET.length; d++) {
+    if (clamped + d < AZ_ALPHABET.length && firstIndexByLetter.has(AZ_ALPHABET[clamped + d])) {
+      return AZ_ALPHABET[clamped + d];
+    }
+    if (clamped - d >= 0 && firstIndexByLetter.has(AZ_ALPHABET[clamped - d])) {
+      return AZ_ALPHABET[clamped - d];
+    }
+  }
+  return presentLetters[0] ?? null;
+}
+
+function attachAzRailScrubListeners(
+  rail: HTMLElement,
+  scrubAtClientY: (clientY: number, instant: boolean) => void,
+  onDragEnd: () => void,
+): { isDragging: () => boolean; detach: () => void } {
+  let dragging = false;
+
+  const startDrag = (clientY: number, e: Event) => {
+    dragging = true;
+    rail.classList.add('scrubbing');
+    e.preventDefault();
+    scrubAtClientY(clientY, true);
+  };
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    rail.classList.remove('scrubbing');
+    onDragEnd();
+  };
+
+  const onMouseDown = (e: MouseEvent) => {
+    if (e.button === 0) startDrag(e.clientY, e);
+  };
+  const onMouseMove = (e: MouseEvent) => {
+    if (!dragging) return;
+    e.preventDefault();
+    scrubAtClientY(e.clientY, true);
+  };
+  const onTouchStart = (e: TouchEvent) => {
+    if (e.touches.length === 1) startDrag(e.touches[0].clientY, e);
+  };
+  const onTouchMove = (e: TouchEvent) => {
+    if (!dragging || e.touches.length === 0) return;
+    e.preventDefault();
+    scrubAtClientY(e.touches[0].clientY, true);
+  };
+
+  rail.addEventListener('mousedown', onMouseDown);
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', endDrag);
+  rail.addEventListener('touchstart', onTouchStart, { passive: false });
+  rail.addEventListener('touchmove', onTouchMove, { passive: false });
+  rail.addEventListener('touchend', endDrag);
+  rail.addEventListener('touchcancel', endDrag);
+
+  return {
+    isDragging: () => dragging,
+    detach: () => {
+      rail.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', endDrag);
+      rail.removeEventListener('touchstart', onTouchStart);
+      rail.removeEventListener('touchmove', onTouchMove);
+      rail.removeEventListener('touchend', endDrag);
+      rail.removeEventListener('touchcancel', endDrag);
+    },
+  };
+}
+
 export function mountAzRail(opts: {
   /** Letters available in the current sorted dataset, mapped to first item index */
   firstIndexByLetter: Map<string, number>;
@@ -45,92 +124,63 @@ export function mountAzRail(opts: {
     extraClass = '',
   } = opts;
 
-  const allAlphabet = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
-  const presentLetters = allAlphabet.filter((l) => firstIndexByLetter.has(l));
-  if (presentLetters.length < 2) {
-    return { destroy: () => {} };
-  }
+  const presentLetters = AZ_ALPHABET.filter((l) => firstIndexByLetter.has(l));
+  if (presentLetters.length < 2) return { destroy: () => {} };
 
   const rail = document.createElement('div');
   rail.className = `az-rail${extraClass ? ` ${extraClass}` : ''}`;
   rail.setAttribute('role', 'navigation');
   rail.setAttribute('aria-label', 'A bis Z Schnellauswahl');
+  rail.innerHTML = AZ_ALPHABET.map((l) => {
+    const has = firstIndexByLetter.has(l);
+    return `<button type="button" class="az-rail-letter${has ? '' : ' az-rail-empty'}" data-az="${l}" ${has ? 'data-focusable' : 'tabindex="-1" aria-hidden="true"'}>${l}</button>`;
+  }).join('');
 
   const bubble = document.createElement('div');
   bubble.className = 'az-scrub-bubble hidden';
-
-  rail.innerHTML = allAlphabet
-    .map((l) => {
-      const has = firstIndexByLetter.has(l);
-      return `<button type="button" class="az-rail-letter${has ? '' : ' az-rail-empty'}" data-az="${l}" ${has ? 'data-focusable' : 'tabindex="-1" aria-hidden="true"'}>${l}</button>`;
-    })
-    .join('');
-
   host.appendChild(rail);
   host.appendChild(bubble);
 
   let activeLetter: string | null = null;
-  let dragging = false;
   let bubbleTimer: number | null = null;
   let rafScroll = 0;
 
   const setActiveLetter = (letter: string) => {
     if (activeLetter === letter) return;
     activeLetter = letter;
-    const btns = rail.querySelectorAll<HTMLButtonElement>('.az-rail-letter');
-    for (let i = 0; i < btns.length; i++) {
-      const b = btns[i];
-      if (b.dataset.az === letter) b.classList.add('active');
-      else b.classList.remove('active');
-    }
+    rail.querySelectorAll<HTMLButtonElement>('.az-rail-letter').forEach((b) => {
+      b.classList.toggle('active', b.dataset.az === letter);
+    });
   };
-
   const showBubbleAt = (letter: string, clientY: number) => {
     bubble.textContent = letter;
-    const clampedY = Math.max(88, Math.min(window.innerHeight - 88, clientY));
-    bubble.style.top = `${clampedY}px`;
+    bubble.style.top = `${Math.max(88, Math.min(window.innerHeight - 88, clientY))}px`;
     bubble.classList.remove('hidden');
     if (bubbleTimer != null) clearTimeout(bubbleTimer);
   };
-
   const scheduleHideBubble = () => {
     if (bubbleTimer != null) clearTimeout(bubbleTimer);
-    bubbleTimer = window.setTimeout(() => {
-      bubble.classList.add('hidden');
-    }, 520);
-  };
-
-  const findNearestAvailableLetter = (rawIdx: number): string | null => {
-    const clamped = Math.max(0, Math.min(allAlphabet.length - 1, rawIdx));
-    if (firstIndexByLetter.has(allAlphabet[clamped])) return allAlphabet[clamped];
-    for (let d = 1; d < allAlphabet.length; d++) {
-      if (clamped + d < allAlphabet.length && firstIndexByLetter.has(allAlphabet[clamped + d])) {
-        return allAlphabet[clamped + d];
-      }
-      if (clamped - d >= 0 && firstIndexByLetter.has(allAlphabet[clamped - d])) {
-        return allAlphabet[clamped - d];
-      }
-    }
-    return presentLetters[0] ?? null;
+    bubbleTimer = window.setTimeout(() => bubble.classList.add('hidden'), 520);
   };
 
   const scrubAtClientY = (clientY: number, instant: boolean) => {
     const rect = rail.getBoundingClientRect();
     if (rect.height <= 4) return;
     const ratio = Math.max(0, Math.min(0.9999, (clientY - rect.top) / rect.height));
-    const letter = findNearestAvailableLetter(Math.floor(ratio * allAlphabet.length));
+    const letter = findNearestAvailableLetter(
+      firstIndexByLetter,
+      presentLetters,
+      Math.floor(ratio * AZ_ALPHABET.length),
+    );
     if (!letter) return;
     showBubbleAt(letter, clientY);
     if (letter !== activeLetter || !instant) {
       setActiveLetter(letter);
       const idx = firstIndexByLetter.get(letter);
-      if (idx != null) {
-        onJumpToIndex(idx, instant);
-      }
+      if (idx != null) onJumpToIndex(idx, instant);
     }
   };
 
-  // Click/Enter on individual letter buttons (also works for TV D-Pad OK!)
   rail.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-az]');
     if (!target || target.classList.contains('az-rail-empty')) return;
@@ -144,58 +194,10 @@ export function mountAzRail(opts: {
     onJumpToIndex(idx, false);
   });
 
-  // Mouse drag scrubbing (Desktop + Magic Remote)
-  const onMouseDown = (e: MouseEvent) => {
-    if (e.button !== 0) return;
-    dragging = true;
-    rail.classList.add('scrubbing');
-    e.preventDefault();
-    scrubAtClientY(e.clientY, true);
-  };
-  const onMouseMove = (e: MouseEvent) => {
-    if (!dragging) return;
-    e.preventDefault();
-    scrubAtClientY(e.clientY, true);
-  };
-  const onMouseUp = () => {
-    if (!dragging) return;
-    dragging = false;
-    rail.classList.remove('scrubbing');
-    scheduleHideBubble();
-  };
+  const scrubCtrl = attachAzRailScrubListeners(rail, scrubAtClientY, scheduleHideBubble);
 
-  // Touch drag scrubbing (Smartphone S25 Ultra + Tablet Tab S7+)
-  const onTouchStart = (e: TouchEvent) => {
-    if (e.touches.length !== 1) return;
-    dragging = true;
-    rail.classList.add('scrubbing');
-    e.preventDefault();
-    scrubAtClientY(e.touches[0].clientY, true);
-  };
-  const onTouchMove = (e: TouchEvent) => {
-    if (!dragging || e.touches.length === 0) return;
-    e.preventDefault();
-    scrubAtClientY(e.touches[0].clientY, true);
-  };
-  const onTouchEnd = () => {
-    if (!dragging) return;
-    dragging = false;
-    rail.classList.remove('scrubbing');
-    scheduleHideBubble();
-  };
-
-  rail.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', onMouseUp);
-  rail.addEventListener('touchstart', onTouchStart, { passive: false });
-  rail.addEventListener('touchmove', onTouchMove, { passive: false });
-  rail.addEventListener('touchend', onTouchEnd);
-  rail.addEventListener('touchcancel', onTouchEnd);
-
-  // Scroll spy to highlight current letter as the user scrolls normally
   const onScroll = () => {
-    if (dragging || !getCurrentVisibleLetter) return;
-    if (rafScroll) return;
+    if (scrubCtrl.isDragging() || !getCurrentVisibleLetter || rafScroll) return;
     rafScroll = requestAnimationFrame(() => {
       rafScroll = 0;
       const cur = getCurrentVisibleLetter();
@@ -210,13 +212,7 @@ export function mountAzRail(opts: {
     destroy: () => {
       if (bubbleTimer != null) clearTimeout(bubbleTimer);
       if (rafScroll) cancelAnimationFrame(rafScroll);
-      rail.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      rail.removeEventListener('touchstart', onTouchStart);
-      rail.removeEventListener('touchmove', onTouchMove);
-      rail.removeEventListener('touchend', onTouchEnd);
-      rail.removeEventListener('touchcancel', onTouchEnd);
+      scrubCtrl.detach();
       scrollTarget.removeEventListener('scroll', onScroll);
       rail.remove();
       bubble.remove();

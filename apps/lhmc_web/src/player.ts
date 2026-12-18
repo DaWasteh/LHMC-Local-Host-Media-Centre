@@ -1,6 +1,12 @@
 import type HlsType from 'hls.js';
 import { api, artworkUrl, getActiveProfileId, previewUrl, streamUrl } from './api';
-import { focusFirstInActiveView, setOverlayTvFocus } from './spatial';
+import {
+  findBestGeometricFocusTarget,
+  focusFirstInActiveView,
+  setOverlayTvFocus,
+  stepLinearFocusRibbon,
+  type SpatialDirection,
+} from './spatial';
 import {
   ParentalBlockedError,
   type KidsParentalStatus,
@@ -12,7 +18,7 @@ import {
 } from './types';
 import { esc, formatDuration, hashHue } from './utils';
 
-export type VideoAspectMode = 'auto_crop' | 'original' | 'fill' | 'stretch';
+type VideoAspectMode = 'auto_crop' | 'original' | 'fill' | 'stretch';
 
 const ASPECT_STORAGE_KEY = 'lhmc_video_aspect_mode';
 const AUTO_SKIP_STORAGE_KEY = 'lhmc_auto_skip_segments';
@@ -57,7 +63,7 @@ export interface PlayVideoOptions {
   onWatchTimerUpdated?: () => void;
 }
 
-export interface AudioQueueItem {
+interface AudioQueueItem {
   file: MediaFileRecord;
   mediaItemId: string;
   itemUpdatedAt: number;
@@ -164,115 +170,8 @@ function segmentLabelDe(seg: MediaSegment, hasNextEp: boolean): string {
   }
 }
 
-export class UniversalPlayerController {
-  // Video DOM
-  private overlayEl: HTMLElement;
-  private stageEl: HTMLElement;
-  private videoEl: HTMLVideoElement;
-  private titleEl: HTMLElement;
-  private modeBadgeEl: HTMLElement;
-  private cropBadgeEl: HTMLElement;
-  private nextBtnEl: HTMLButtonElement;
-  private loaderEl: HTMLElement;
-  private loaderTextEl: HTMLElement;
-  private tapPlayBtnEl: HTMLButtonElement;
-  private errorBoxEl: HTMLElement;
-  private errorMsgEl: HTMLElement;
-  private skipBtnEl: HTMLButtonElement;
-  private skipLabelEl: HTMLElement;
-  private hudToastEl: HTMLElement;
-
-  // In-video OSD controls
-  private osdPlayBtn: HTMLButtonElement;
-  private osdSeekBar: HTMLInputElement;
-  private osdSeekFill: HTMLElement;
-  private osdSeekSegments: HTMLElement;
-  private osdTimeCur: HTMLElement;
-  private osdTimeDur: HTMLElement;
-  private osdMuteBtn: HTMLButtonElement;
-  private osdVolSlider: HTMLInputElement;
-  private osdAspectBtn: HTMLButtonElement;
-  private osdSettingsBtn: HTMLButtonElement;
-  private osdSettingsPopover: HTMLElement;
-  private osdFsBtn: HTMLButtonElement;
-  private audioSelectEl: HTMLSelectElement;
-  private subSelectEl: HTMLSelectElement;
-  private videoSpeedSelectEl: HTMLSelectElement;
-  private autoSkipCheckboxEl: HTMLInputElement;
-
-  // Audio mini dock + Spotify/Deezer full Now-Playing overlay
-  private audioDockEl: HTMLElement;
-  private audioEl: HTMLAudioElement;
-  private dockCoverImg: HTMLImageElement;
-  private dockCoverFallback: HTMLElement;
-  private dockTitleEl: HTMLElement;
-  private dockSubEl: HTMLElement;
-  private dockPlayBtn: HTMLButtonElement;
-  private dockShuffleBtn: HTMLButtonElement;
-  private dockRepeatBtn: HTMLButtonElement;
-  private dockSeekEl: HTMLInputElement;
-  private dockTimeCur: HTMLElement;
-  private dockTimeDur: HTMLElement;
-  private dockVolEl: HTMLInputElement;
-  private dockSpeedEl: HTMLSelectElement;
-
-  private nowPlayingEl: HTMLElement;
-  private npBgEl: HTMLElement;
-  private npCoverImg: HTMLImageElement;
-  private npCoverFallback: HTMLElement;
-  private npTitleEl: HTMLElement;
-  private npArtistEl: HTMLElement;
-  private npAlbumEl: HTMLElement;
-  private npMetaBadgesEl: HTMLElement;
-  private npSeekEl: HTMLInputElement;
-  private npTimeCur: HTMLElement;
-  private npTimeDur: HTMLElement;
-  private npPlayBtn: HTMLButtonElement;
-  private npShuffleBtn: HTMLButtonElement;
-  private npRepeatBtn: HTMLButtonElement;
-  private npSpeedEl: HTMLSelectElement;
-  private npVolEl: HTMLInputElement;
-  private npQueueEl: HTMLElement;
-  private npGoArtistBtn: HTMLButtonElement;
-
-  // Video runtime state
-  private hls: HlsType | null = null;
-  private currentSession: PlaybackSessionResponse | null = null;
-  private currentOpts: PlayVideoOptions | null = null;
-  private currentAnalysis: VideoAnalysisRecord | null = null;
-  private aspectMode: VideoAspectMode = loadSavedAspectMode();
-  private autoSkipEnabled: boolean = loadSavedAutoSkip();
-  private autoSkippedIds = new Set<string>();
-  private activeSkipSegment: MediaSegment | null = null;
-  private progressTimer: number | null = null;
-  private osdHideTimer: number | null = null;
-  private hudToastTimer: number | null = null;
-  private waitingLoaderTimer: number | null = null;
-  private lastTickAtMs = 0;
-  private lastVideoTimeUpdateSec = -1;
-  private lastHlsStallKickMs = 0;
-  private hlsRecoverAttempts = 0;
-  private androidFsActive = false;
-  private isSeekingVideo = false;
-  private isAdjustingVol = false;
-  private osdVisible = true;
-  private settingsOpen = false;
-  private resizeListenerBound: () => void;
-
-  // Audio runtime state
-  private audioQueue: AudioQueueItem[] = [];
-  private audioIndex = -1;
-  private audioShuffle = false;
-  private audioRepeat: 'off' | 'all' | 'one' = 'off';
-  private audioProgressTimer: number | null = null;
-  private isSeekingAudio = false;
-  private onOpenArtistCb: ((mediaItemId: string) => void) | null = null;
-  private audioListeners: Array<(state: AudioNowPlayingState) => void> = [];
-
-  constructor(root: HTMLElement) {
-    root.insertAdjacentHTML(
-      'beforeend',
-      `
+function buildVideoOverlayMarkup(): string {
+  return `
       <div id="video-overlay" class="video-overlay hidden osd-visible">
         <div id="vp-stage" class="video-stage">
           <video id="vp-video" playsinline webkit-playsinline preload="auto" crossorigin="anonymous"></video>
@@ -390,8 +289,11 @@ export class UniversalPlayerController {
             </div>
           </div>
         </div>
-      </div>
+      </div>`;
+}
 
+function buildAudioPlayerMarkup(): string {
+  return `
       <audio id="ad-audio" preload="auto"></audio>
 
       <div id="audio-dock" class="audio-dock hidden">
@@ -497,11 +399,117 @@ export class UniversalPlayerController {
             </div>
           </div>
         </div>
-      </div>
-      `,
-    );
+      </div>`;
+}
 
-    // Bind Video DOM refs
+export class UniversalPlayerController {
+  // Video DOM
+  private overlayEl: HTMLElement;
+  private stageEl: HTMLElement;
+  private videoEl: HTMLVideoElement;
+  private titleEl: HTMLElement;
+  private modeBadgeEl: HTMLElement;
+  private cropBadgeEl: HTMLElement;
+  private nextBtnEl: HTMLButtonElement;
+  private loaderEl: HTMLElement;
+  private loaderTextEl: HTMLElement;
+  private tapPlayBtnEl: HTMLButtonElement;
+  private errorBoxEl: HTMLElement;
+  private errorMsgEl: HTMLElement;
+  private skipBtnEl: HTMLButtonElement;
+  private skipLabelEl: HTMLElement;
+  private hudToastEl: HTMLElement;
+
+  // In-video OSD controls
+  private osdPlayBtn: HTMLButtonElement;
+  private osdSeekBar: HTMLInputElement;
+  private osdSeekFill: HTMLElement;
+  private osdSeekSegments: HTMLElement;
+  private osdTimeCur: HTMLElement;
+  private osdTimeDur: HTMLElement;
+  private osdMuteBtn: HTMLButtonElement;
+  private osdVolSlider: HTMLInputElement;
+  private osdAspectBtn: HTMLButtonElement;
+  private osdSettingsBtn: HTMLButtonElement;
+  private osdSettingsPopover: HTMLElement;
+  private osdFsBtn: HTMLButtonElement;
+  private audioSelectEl: HTMLSelectElement;
+  private subSelectEl: HTMLSelectElement;
+  private videoSpeedSelectEl: HTMLSelectElement;
+  private autoSkipCheckboxEl: HTMLInputElement;
+
+  // Audio mini dock + Spotify/Deezer full Now-Playing overlay
+  private audioDockEl: HTMLElement;
+  private audioEl: HTMLAudioElement;
+  private dockCoverImg: HTMLImageElement;
+  private dockCoverFallback: HTMLElement;
+  private dockTitleEl: HTMLElement;
+  private dockSubEl: HTMLElement;
+  private dockPlayBtn: HTMLButtonElement;
+  private dockShuffleBtn: HTMLButtonElement;
+  private dockRepeatBtn: HTMLButtonElement;
+  private dockSeekEl: HTMLInputElement;
+  private dockTimeCur: HTMLElement;
+  private dockTimeDur: HTMLElement;
+  private dockVolEl: HTMLInputElement;
+  private dockSpeedEl: HTMLSelectElement;
+
+  private nowPlayingEl: HTMLElement;
+  private npBgEl: HTMLElement;
+  private npCoverImg: HTMLImageElement;
+  private npCoverFallback: HTMLElement;
+  private npTitleEl: HTMLElement;
+  private npArtistEl: HTMLElement;
+  private npAlbumEl: HTMLElement;
+  private npMetaBadgesEl: HTMLElement;
+  private npSeekEl: HTMLInputElement;
+  private npTimeCur: HTMLElement;
+  private npTimeDur: HTMLElement;
+  private npPlayBtn: HTMLButtonElement;
+  private npShuffleBtn: HTMLButtonElement;
+  private npRepeatBtn: HTMLButtonElement;
+  private npSpeedEl: HTMLSelectElement;
+  private npVolEl: HTMLInputElement;
+  private npQueueEl: HTMLElement;
+  private npGoArtistBtn: HTMLButtonElement;
+
+  // Video runtime state
+  private hls: HlsType | null = null;
+  private currentSession: PlaybackSessionResponse | null = null;
+  private currentOpts: PlayVideoOptions | null = null;
+  private currentAnalysis: VideoAnalysisRecord | null = null;
+  private aspectMode: VideoAspectMode = loadSavedAspectMode();
+  private autoSkipEnabled: boolean = loadSavedAutoSkip();
+  private autoSkippedIds = new Set<string>();
+  private activeSkipSegment: MediaSegment | null = null;
+  private progressTimer: number | null = null;
+  private osdHideTimer: number | null = null;
+  private hudToastTimer: number | null = null;
+  private waitingLoaderTimer: number | null = null;
+  private lastTickAtMs = 0;
+  private lastVideoTimeUpdateSec = -1;
+  private lastHlsStallKickMs = 0;
+  private hlsRecoverAttempts = 0;
+  private androidFsActive = false;
+  private isSeekingVideo = false;
+  private isAdjustingVol = false;
+  private osdVisible = true;
+  private settingsOpen = false;
+  private resizeListenerBound!: () => void;
+
+  // Audio runtime state
+  private audioQueue: AudioQueueItem[] = [];
+  private audioIndex = -1;
+  private audioShuffle = false;
+  private audioRepeat: 'off' | 'all' | 'one' = 'off';
+  private audioProgressTimer: number | null = null;
+  private isSeekingAudio = false;
+  private onOpenArtistCb: ((mediaItemId: string) => void) | null = null;
+  private audioListeners: Array<(state: AudioNowPlayingState) => void> = [];
+
+  constructor(root: HTMLElement) {
+    root.insertAdjacentHTML('beforeend', buildVideoOverlayMarkup() + buildAudioPlayerMarkup());
+
     this.overlayEl = root.querySelector('#video-overlay')!;
     this.stageEl = root.querySelector('#vp-stage')!;
     this.videoEl = root.querySelector('#vp-video')!;
@@ -535,7 +543,6 @@ export class UniversalPlayerController {
     this.videoSpeedSelectEl = root.querySelector('#vp-speed-select')!;
     this.autoSkipCheckboxEl = root.querySelector('#vp-autoskip-chk')!;
 
-    // Bind Audio DOM refs
     this.audioDockEl = root.querySelector('#audio-dock')!;
     this.audioEl = root.querySelector('#ad-audio')!;
     this.dockCoverImg = root.querySelector('#ad-cover-img')!;
@@ -570,6 +577,10 @@ export class UniversalPlayerController {
     this.npQueueEl = root.querySelector('#np-queue-list')!;
     this.npGoArtistBtn = root.querySelector('#np-go-artist')!;
 
+    this.initializePlayerState(root);
+  }
+
+  private initializePlayerState(root: HTMLElement): void {
     const savedVol = loadSavedVolume();
     this.videoEl.volume = savedVol;
     this.videoEl.muted = false;
@@ -595,6 +606,13 @@ export class UniversalPlayerController {
   // ==========================================================================
 
   private wireVideoEvents(root: HTMLElement): void {
+    this.wireVideoTransportControls(root);
+    this.wireVideoSettingsControls(root);
+    this.wireVideoSurfaceAndMediaEvents();
+    window.addEventListener('keydown', (e) => this.handleVideoKeyDown(e));
+  }
+
+  private wireVideoTransportControls(root: HTMLElement): void {
     root.querySelector('#vp-close')!.addEventListener('click', () => void this.closeVideo());
     root.querySelector('#vp-error-close')!.addEventListener('click', () => void this.closeVideo());
     root.querySelector('#vp-retry')!.addEventListener('click', () => {
@@ -607,11 +625,9 @@ export class UniversalPlayerController {
     });
 
     this.nextBtnEl.addEventListener('click', () => this.playNextEpisode());
-
     this.osdPlayBtn.addEventListener('click', () => {
       this.revealOsd();
-      if (this.videoEl.paused) void this.videoEl.play().catch(() => {});
-      else this.videoEl.pause();
+      this.togglePlayPause();
     });
 
     root.querySelector('#vp-rew-btn')!.addEventListener('click', () => {
@@ -630,18 +646,9 @@ export class UniversalPlayerController {
     });
     this.osdVolSlider.addEventListener('input', () => {
       this.revealOsd();
-      const v = Number(this.osdVolSlider.value);
-      this.videoEl.volume = v;
-      this.videoEl.muted = v === 0;
-      try {
-        localStorage.setItem(VOLUME_STORAGE_KEY, String(v));
-      } catch {
-        // ignore
-      }
-      this.syncVideoVolumeUi();
+      this.applyVideoVolume(Number(this.osdVolSlider.value));
     });
 
-    // Interactive Seek Bar
     this.osdSeekBar.addEventListener('input', () => {
       this.isSeekingVideo = true;
       this.revealOsd();
@@ -660,7 +667,6 @@ export class UniversalPlayerController {
       this.revealOsd();
     });
 
-    // Aspect / Black-Bar Removal quick cycle button
     this.osdAspectBtn.addEventListener('click', () => {
       this.revealOsd();
       const order: VideoAspectMode[] = ['auto_crop', 'original', 'fill', 'stretch'];
@@ -668,7 +674,17 @@ export class UniversalPlayerController {
       this.setAspectMode(next, true);
     });
 
-    // Settings popover (Audio Track, Subtitles, Speed, Aspect, Auto-Skip, Manual Mark) INSIDE video window!
+    this.osdFsBtn.addEventListener('click', () => {
+      this.revealOsd();
+      this.toggleFullscreen();
+    });
+    this.skipBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.executeActiveSkip();
+    });
+  }
+
+  private wireVideoSettingsControls(root: HTMLElement): void {
     this.osdSettingsBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.toggleSettingsPopover(!this.settingsOpen);
@@ -679,8 +695,7 @@ export class UniversalPlayerController {
 
     root.querySelectorAll<HTMLButtonElement>('[data-vp-aspect]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const m = btn.dataset.vpAspect as VideoAspectMode;
-        this.setAspectMode(m, true);
+        this.setAspectMode(btn.dataset.vpAspect as VideoAspectMode, true);
       });
     });
 
@@ -697,41 +712,9 @@ export class UniversalPlayerController {
     });
 
     root.querySelectorAll<HTMLButtonElement>('[data-mark-seg]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (!this.currentSession) return;
+      btn.addEventListener('click', () => {
         const segType = btn.dataset.markSeg as 'intro' | 'recap' | 'outro' | 'credits';
-        const curMs = Math.floor(this.getAbsolutePositionSec() * 1000);
-        const durMs = Math.floor(this.getEffectiveVideoDurationSec() * 1000);
-        const endMs =
-          segType === 'intro'
-            ? Math.min(durMs || curMs + 90_000, curMs + 90_000)
-            : segType === 'recap'
-              ? Math.min(durMs || curMs + 60_000, curMs + 60_000)
-              : Math.max(curMs + 15_000, durMs || curMs + 120_000);
-        try {
-          const segs = await api.saveManualSegment(this.currentSession.media_file_id, {
-            segment_type: segType,
-            start_ms: curMs,
-            end_ms: endMs,
-            source: 'manual',
-          });
-          if (this.currentAnalysis) {
-            this.currentAnalysis.segments = segs;
-          } else {
-            this.currentAnalysis = {
-              media_file_id: this.currentSession.media_file_id,
-              crop: null,
-              segments: segs,
-              crop_detected_at: null,
-              segments_analyzed_at: Date.now(),
-            };
-          }
-          this.renderSeekSegments();
-          this.checkActiveSkipSegment();
-          this.showHudToast(`🔖 ${segType.toUpperCase()}-Marke gespeichert (${fmtClock(curMs / 1000)})`);
-        } catch {
-          this.showHudToast('Marke konnte nicht gespeichert werden');
-        }
+        void this.saveManualSegmentMark(segType);
       });
     });
 
@@ -758,32 +741,54 @@ export class UniversalPlayerController {
       const label = this.subSelectEl.options[this.subSelectEl.selectedIndex]?.textContent || '';
       this.showHudToast(`💬 Untertitel: ${label}`);
     });
+  }
 
-    this.osdFsBtn.addEventListener('click', () => {
-      this.revealOsd();
-      this.toggleFullscreen();
-    });
+  private async saveManualSegmentMark(segType: 'intro' | 'recap' | 'outro' | 'credits'): Promise<void> {
+    if (!this.currentSession) return;
+    const curMs = Math.floor(this.getAbsolutePositionSec() * 1000);
+    const durMs = Math.floor(this.getEffectiveVideoDurationSec() * 1000);
+    const endMs =
+      segType === 'intro'
+        ? Math.min(durMs || curMs + 90_000, curMs + 90_000)
+        : segType === 'recap'
+          ? Math.min(durMs || curMs + 60_000, curMs + 60_000)
+          : Math.max(curMs + 15_000, durMs || curMs + 120_000);
+    try {
+      const segs = await api.saveManualSegment(this.currentSession.media_file_id, {
+        segment_type: segType,
+        start_ms: curMs,
+        end_ms: endMs,
+        source: 'manual',
+      });
+      if (this.currentAnalysis) {
+        this.currentAnalysis.segments = segs;
+      } else {
+        this.currentAnalysis = {
+          media_file_id: this.currentSession.media_file_id,
+          crop: null,
+          segments: segs,
+          crop_detected_at: null,
+          segments_analyzed_at: Date.now(),
+        };
+      }
+      this.renderSeekSegments();
+      this.checkActiveSkipSegment();
+      this.showHudToast(`🔖 ${segType.toUpperCase()}-Marke gespeichert (${fmtClock(curMs / 1000)})`);
+    } catch {
+      this.showHudToast('Marke konnte nicht gespeichert werden');
+    }
+  }
 
-    this.skipBtnEl.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.executeActiveSkip();
-    });
-
-    // Clicking/tapping the video surface toggles OSD (and double-click toggles fullscreen)
+  private wireVideoSurfaceAndMediaEvents(): void {
     this.videoEl.addEventListener('click', () => {
       if (this.settingsOpen) {
         this.toggleSettingsPopover(false);
         return;
       }
-      if (this.osdVisible && !this.videoEl.paused) {
-        this.hideOsd();
-      } else {
-        this.revealOsd();
-      }
+      if (this.osdVisible && !this.videoEl.paused) this.hideOsd();
+      else this.revealOsd();
     });
-    this.videoEl.addEventListener('dblclick', () => {
-      this.toggleFullscreen();
-    });
+    this.videoEl.addEventListener('dblclick', () => this.toggleFullscreen());
 
     let lastMouseMove = 0;
     this.overlayEl.addEventListener('mousemove', () => {
@@ -794,7 +799,6 @@ export class UniversalPlayerController {
       }
     });
 
-    // Video media events
     this.videoEl.addEventListener('playing', () => {
       this.hideLoader();
       this.tapPlayBtnEl.classList.add('hidden');
@@ -815,10 +819,7 @@ export class UniversalPlayerController {
       this.hideLoader();
       this.applyVideoAspectTransform();
     });
-
-    this.videoEl.addEventListener('canplaythrough', () => {
-      this.hideLoader();
-    });
+    this.videoEl.addEventListener('canplaythrough', () => this.hideLoader());
 
     this.videoEl.addEventListener('loadedmetadata', () => {
       this.applyVideoAspectTransform();
@@ -869,254 +870,258 @@ export class UniversalPlayerController {
 
     this.videoEl.addEventListener('ended', () => {
       void this.flushVideoProgress(true, true);
-      if (this.currentOpts?.nextEpisode) {
-        this.playNextEpisode();
+      if (this.currentOpts?.nextEpisode) this.playNextEpisode();
+      else this.revealOsd(true);
+    });
+  }
+
+  private togglePlayPause(): void {
+    if (this.videoEl.paused) void this.videoEl.play().catch(() => {});
+    else this.videoEl.pause();
+  }
+
+  private applyVideoVolume(nextVol: number): void {
+    this.videoEl.volume = nextVol;
+    this.videoEl.muted = nextVol === 0;
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(nextVol));
+    } catch {
+      // ignore
+    }
+    this.syncVideoVolumeUi();
+  }
+
+  private parseVideoDirectionKey(e: KeyboardEvent): SpatialDirection | null {
+    const kc = e.keyCode;
+    if (e.key === 'ArrowUp' || e.key === 'Up' || kc === 38) return 'up';
+    if (e.key === 'ArrowDown' || e.key === 'Down' || kc === 40) return 'down';
+    if (e.key === 'ArrowLeft' || e.key === 'Left' || kc === 37) return 'left';
+    if (e.key === 'ArrowRight' || e.key === 'Right' || kc === 39) return 'right';
+    return null;
+  }
+
+  private handleVideoKeyDown(e: KeyboardEvent): void {
+    if (!this.isVideoOpen()) return;
+    const active = document.activeElement as HTMLElement | null;
+
+    if (this.handleVideoTransportOrBackKey(e)) return;
+    if (this.handleVideoQuickHotkey(e, active)) return;
+
+    const dir = this.parseVideoDirectionKey(e);
+    const isOk = e.key === 'Enter' || e.keyCode === 13;
+
+    if (this.settingsOpen) {
+      this.handleSettingsPopoverKey(e, active, dir, isOk);
+      return;
+    }
+    if (!this.osdVisible) {
+      this.handleHiddenOsdKey(e, dir, isOk);
+      return;
+    }
+
+    this.revealOsd();
+    if (active === this.osdVolSlider && this.isAdjustingVol && this.handleVolumeAdjustKey(e, dir, isOk)) {
+      return;
+    }
+    if (active === this.osdSeekBar && this.handleSeekBarKey(e, dir, isOk)) {
+      return;
+    }
+    if (isOk) {
+      this.handleVisibleOsdOkKey(e, active);
+      return;
+    }
+    if (dir) {
+      e.preventDefault();
+      this.moveVideoOsdFocus(this.overlayEl, dir);
+    }
+  }
+
+  private handleVideoTransportOrBackKey(e: KeyboardEvent): boolean {
+    const kc = e.keyCode;
+    if (kc === 417) {
+      e.preventDefault();
+      this.seekRelative(10);
+      return true;
+    }
+    if (kc === 412) {
+      e.preventDefault();
+      this.seekRelative(-10);
+      return true;
+    }
+    if (kc === 415) {
+      e.preventDefault();
+      void this.videoEl.play().catch(() => {});
+      return true;
+    }
+    if (kc === 19) {
+      e.preventDefault();
+      this.videoEl.pause();
+      return true;
+    }
+    if (e.key === 'Escape' || kc === 461 || kc === 10009 || kc === 413) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.isAdjustingVol) {
+        this.setVolumeAdjustMode(false);
+      } else if (this.settingsOpen) {
+        this.toggleSettingsPopover(false);
+        setOverlayTvFocus(this.osdSettingsBtn);
       } else {
-        this.revealOsd(true);
+        void this.closeVideo();
       }
-    });
+      return true;
+    }
+    return false;
+  }
 
-    // Video keyboard & LG webOS / Smart-TV D-Pad Remote Navigation:
-    // - Left/Right ONLY seek ±10s when watching clean video (OSD hidden) OR when the timeline (#vp-seek) is focused!
-    // - Whenever OSD buttons/controls are focused, Arrow keys move the white focus box cleanly across controls!
-    window.addEventListener('keydown', (e) => {
-      if (!this.isVideoOpen()) return;
-      const kc = e.keyCode;
-      const active = document.activeElement as HTMLElement | null;
-
-      // Dedicated TV remote media transport keys ALWAYS act directly
-      if (kc === 417) {
+  private handleVideoQuickHotkey(e: KeyboardEvent, active: HTMLElement | null): boolean {
+    if ((e.key === 's' || e.key === 'S') && this.activeSkipSegment) {
+      e.preventDefault();
+      this.executeActiveSkip();
+      return true;
+    }
+    if (e.key === 'z' || e.key === 'Z') {
+      e.preventDefault();
+      this.osdAspectBtn.click();
+      return true;
+    }
+    if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      this.toggleFullscreen();
+      return true;
+    }
+    if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      this.osdMuteBtn.click();
+      return true;
+    }
+    if (e.key === ' ' || e.key === 'k') {
+      if (active?.tagName !== 'SELECT') {
         e.preventDefault();
-        this.seekRelative(10);
-        return;
+        this.revealOsd();
+        this.togglePlayPause();
       }
-      if (kc === 412) {
-        e.preventDefault();
-        this.seekRelative(-10);
-        return;
-      }
-      if (kc === 415) {
-        e.preventDefault();
-        void this.videoEl.play().catch(() => {});
-        return;
-      }
-      if (kc === 19) {
-        e.preventDefault();
-        this.videoEl.pause();
-        return;
-      }
+      return true;
+    }
+    return false;
+  }
 
-      // Back / Escape / Stop
-      if (e.key === 'Escape' || kc === 461 || kc === 10009 || kc === 413) {
+  private handleSettingsPopoverKey(
+    e: KeyboardEvent,
+    active: HTMLElement | null,
+    dir: SpatialDirection | null,
+    isOk: boolean,
+  ): void {
+    this.revealOsd(true);
+    if (isOk && active && this.osdSettingsPopover.contains(active)) {
+      if (active.tagName === 'BUTTON') {
         e.preventDefault();
-        e.stopPropagation();
-        if (this.isAdjustingVol) {
-          this.setVolumeAdjustMode(false);
-        } else if (this.settingsOpen) {
-          this.toggleSettingsPopover(false);
-          setOverlayTvFocus(this.osdSettingsBtn);
-        } else {
-          void this.closeVideo();
-        }
-        return;
-      }
-
-      // Keyboard quick hotkeys
-      if (e.key === 's' || e.key === 'S') {
-        if (this.activeSkipSegment) {
-          e.preventDefault();
-          this.executeActiveSkip();
-          return;
-        }
-      }
-      if (e.key === 'z' || e.key === 'Z') {
+        active.click();
+      } else if (active.tagName === 'INPUT' && (active as HTMLInputElement).type === 'checkbox') {
         e.preventDefault();
-        this.osdAspectBtn.click();
-        return;
+        (active as HTMLInputElement).checked = !(active as HTMLInputElement).checked;
+        active.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault();
-        this.toggleFullscreen();
-        return;
-      }
-      if (e.key === 'm' || e.key === 'M') {
-        e.preventDefault();
-        this.osdMuteBtn.click();
-        return;
-      }
+      return;
+    }
+    if (dir) {
+      e.preventDefault();
+      this.moveVideoOsdFocus(this.osdSettingsPopover, dir);
+    }
+  }
 
-      const dir: 'up' | 'down' | 'left' | 'right' | null =
-        e.key === 'ArrowUp' || e.key === 'Up' || kc === 38
-          ? 'up'
-          : e.key === 'ArrowDown' || e.key === 'Down' || kc === 40
-            ? 'down'
-            : e.key === 'ArrowLeft' || e.key === 'Left' || kc === 37
-              ? 'left'
-              : e.key === 'ArrowRight' || e.key === 'Right' || kc === 39
-                ? 'right'
-                : null;
-      const isOk = e.key === 'Enter' || kc === 13;
+  private handleHorizontalSeekKey(e: KeyboardEvent, dir: SpatialDirection | null): boolean {
+    if (dir !== 'left' && dir !== 'right') return false;
+    e.preventDefault();
+    this.seekRelative(dir === 'right' ? 10 : -10);
+    return true;
+  }
 
-      // Spacebar / 'k' toggles Play/Pause outside selects
-      if (e.key === ' ' || e.key === 'k') {
-        if (active?.tagName !== 'SELECT') {
-          e.preventDefault();
-          this.revealOsd();
-          if (this.videoEl.paused) void this.videoEl.play().catch(() => {});
-          else this.videoEl.pause();
-        }
-        return;
-      }
-
-      // 1. Settings Popover Open -> trap D-Pad navigation cleanly inside #vp-settings-popover!
-      if (this.settingsOpen) {
-        this.revealOsd(true);
-        if (isOk && active && this.osdSettingsPopover.contains(active)) {
-          if (active.tagName === 'BUTTON') {
-            e.preventDefault();
-            active.click();
-          } else if (active.tagName === 'INPUT' && (active as HTMLInputElement).type === 'checkbox') {
-            e.preventDefault();
-            (active as HTMLInputElement).checked = !(active as HTMLInputElement).checked;
-            active.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-          return;
-        }
-        if (dir) {
-          e.preventDefault();
-          this.moveVideoOsdFocus(this.osdSettingsPopover, dir);
-        }
-        return;
-      }
-
-      // 2. Clean Fullscreen Video (OSD hidden!) -> Left/Right seek directly, Up/Down reveal OSD & focus!
-      if (!this.osdVisible) {
-        if (dir === 'right') {
-          e.preventDefault();
-          this.seekRelative(10);
-          return;
-        }
-        if (dir === 'left') {
-          e.preventDefault();
-          this.seekRelative(-10);
-          return;
-        }
-        if (dir === 'down') {
-          e.preventDefault();
-          this.revealOsd();
-          setOverlayTvFocus(this.osdPlayBtn);
-          return;
-        }
-        if (dir === 'up') {
-          e.preventDefault();
-          this.revealOsd();
-          setOverlayTvFocus(this.activeSkipSegment ? this.skipBtnEl : this.osdSeekBar);
-          return;
-        }
-        if (isOk) {
-          e.preventDefault();
-          if (this.activeSkipSegment) {
-            this.executeActiveSkip();
-          } else {
-            this.revealOsd();
-            if (this.videoEl.paused) void this.videoEl.play().catch(() => {});
-            else this.videoEl.pause();
-            setOverlayTvFocus(this.osdPlayBtn);
-          }
-        }
-        return;
-      }
-
-      // 3. OSD IS VISIBLE -> keep it open while navigating!
+  private handleHiddenOsdKey(e: KeyboardEvent, dir: SpatialDirection | null, isOk: boolean): void {
+    if (this.handleHorizontalSeekKey(e, dir)) return;
+    if (dir === 'down') {
+      e.preventDefault();
       this.revealOsd();
-
-      // Volume slider adjust mode (activated via OK on #vp-vol)
-      if (active === this.osdVolSlider && this.isAdjustingVol) {
-        if (dir === 'left' || dir === 'right') {
-          e.preventDefault();
-          const delta = dir === 'right' ? 0.1 : -0.1;
-          const nextVol = Math.round(Math.max(0, Math.min(1, this.videoEl.volume + delta)) * 100) / 100;
-          this.videoEl.volume = nextVol;
-          this.videoEl.muted = nextVol === 0;
-          try {
-            localStorage.setItem(VOLUME_STORAGE_KEY, String(nextVol));
-          } catch {
-            // ignore
-          }
-          this.syncVideoVolumeUi();
-          this.showHudToast(`🔊 Lautstärke: ${Math.round(nextVol * 100)} %`);
-          return;
-        }
-        if (isOk) {
-          e.preventDefault();
-          this.setVolumeAdjustMode(false);
-          return;
-        }
-        if (dir === 'up' || dir === 'down') {
-          e.preventDefault();
-          this.setVolumeAdjustMode(false);
-          this.moveVideoOsdFocus(this.overlayEl, dir);
-          return;
-        }
+      setOverlayTvFocus(this.osdPlayBtn);
+      return;
+    }
+    if (dir === 'up') {
+      e.preventDefault();
+      this.revealOsd();
+      setOverlayTvFocus(this.activeSkipSegment ? this.skipBtnEl : this.osdSeekBar);
+      return;
+    }
+    if (isOk) {
+      e.preventDefault();
+      if (this.activeSkipSegment) {
+        this.executeActiveSkip();
+      } else {
+        this.revealOsd();
+        this.togglePlayPause();
+        setOverlayTvFocus(this.osdPlayBtn);
       }
+    }
+  }
 
-      // Timeline (#vp-seek) is focused -> Left/Right seek ±10s, Up/Down move to buttons/skip/topbar!
-      if (active === this.osdSeekBar) {
-        if (dir === 'right') {
-          e.preventDefault();
-          this.seekRelative(10);
-          return;
-        }
-        if (dir === 'left') {
-          e.preventDefault();
-          this.seekRelative(-10);
-          return;
-        }
-        if (dir === 'down') {
-          e.preventDefault();
-          setOverlayTvFocus(this.osdPlayBtn);
-          return;
-        }
-        if (dir === 'up') {
-          e.preventDefault();
-          const topTarget = this.activeSkipSegment
-            ? this.skipBtnEl
-            : (this.overlayEl.querySelector<HTMLElement>('#vp-close') ?? this.osdPlayBtn);
-          setOverlayTvFocus(topTarget);
-          return;
-        }
-        if (isOk) {
-          e.preventDefault();
-          if (this.videoEl.paused) void this.videoEl.play().catch(() => {});
-          else this.videoEl.pause();
-          return;
-        }
-      }
+  private handleVolumeAdjustKey(e: KeyboardEvent, dir: SpatialDirection | null, isOk: boolean): boolean {
+    if (dir === 'left' || dir === 'right') {
+      e.preventDefault();
+      const delta = dir === 'right' ? 0.1 : -0.1;
+      const nextVol = Math.round(Math.max(0, Math.min(1, this.videoEl.volume + delta)) * 100) / 100;
+      this.applyVideoVolume(nextVol);
+      this.showHudToast(`🔊 Lautstärke: ${Math.round(nextVol * 100)} %`);
+      return true;
+    }
+    if (isOk) {
+      e.preventDefault();
+      this.setVolumeAdjustMode(false);
+      return true;
+    }
+    if (dir === 'up' || dir === 'down') {
+      e.preventDefault();
+      this.setVolumeAdjustMode(false);
+      this.moveVideoOsdFocus(this.overlayEl, dir);
+      return true;
+    }
+    return false;
+  }
 
-      // OK / Enter on any focused OSD control
-      if (isOk) {
-        if (active === this.osdVolSlider) {
-          e.preventDefault();
-          this.setVolumeAdjustMode(!this.isAdjustingVol);
-          return;
-        }
-        if (active && this.overlayEl.contains(active) && active.tagName === 'BUTTON') {
-          e.preventDefault();
-          active.click();
-          return;
-        }
-        e.preventDefault();
-        if (this.videoEl.paused) void this.videoEl.play().catch(() => {});
-        else this.videoEl.pause();
-        return;
-      }
+  private handleSeekBarKey(e: KeyboardEvent, dir: SpatialDirection | null, isOk: boolean): boolean {
+    if (this.handleHorizontalSeekKey(e, dir)) return true;
+    if (dir === 'down') {
+      e.preventDefault();
+      setOverlayTvFocus(this.osdPlayBtn);
+      return true;
+    }
+    if (dir === 'up') {
+      e.preventDefault();
+      const topTarget = this.activeSkipSegment
+        ? this.skipBtnEl
+        : (this.overlayEl.querySelector<HTMLElement>('#vp-close') ?? this.osdPlayBtn);
+      setOverlayTvFocus(topTarget);
+      return true;
+    }
+    if (isOk) {
+      e.preventDefault();
+      this.togglePlayPause();
+      return true;
+    }
+    return false;
+  }
 
-      // Arrow keys while OSD is visible -> move white focus ring cleanly across OSD buttons & rows!
-      if (dir) {
-        e.preventDefault();
-        this.moveVideoOsdFocus(this.overlayEl, dir);
-      }
-    });
+  private handleVisibleOsdOkKey(e: KeyboardEvent, active: HTMLElement | null): void {
+    if (active === this.osdVolSlider) {
+      e.preventDefault();
+      this.setVolumeAdjustMode(!this.isAdjustingVol);
+      return;
+    }
+    if (active && this.overlayEl.contains(active) && active.tagName === 'BUTTON') {
+      e.preventDefault();
+      active.click();
+      return;
+    }
+    e.preventDefault();
+    this.togglePlayPause();
   }
 
   private setVolumeAdjustMode(active: boolean): void {
@@ -1129,17 +1134,17 @@ export class UniversalPlayerController {
     }
   }
 
-  private moveVideoOsdFocus(root: HTMLElement, dir: 'up' | 'down' | 'left' | 'right'): void {
-    const isVisible = (el: HTMLElement) => {
-      if (el.hasAttribute('disabled') || el.classList.contains('hidden')) return false;
-      // Exclude popover controls when popover is closed
-      if (root === this.overlayEl && !this.settingsOpen && this.osdSettingsPopover.contains(el)) {
-        return false;
-      }
-      const r = el.getBoundingClientRect();
-      return r.width > 2 && r.height > 2;
-    };
+  private isOsdControlVisible(root: HTMLElement, el: HTMLElement): boolean {
+    if (el.hasAttribute('disabled') || el.classList.contains('hidden')) return false;
+    if (root === this.overlayEl && !this.settingsOpen && this.osdSettingsPopover.contains(el)) {
+      return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2;
+  }
 
+  private moveVideoOsdFocus(root: HTMLElement, dir: SpatialDirection): void {
+    const isVisible = (el: HTMLElement) => this.isOsdControlVisible(root, el);
     const focusables = Array.from(root.querySelectorAll<HTMLElement>('[data-focusable]')).filter(isVisible);
     if (focusables.length === 0) return;
 
@@ -1159,85 +1164,24 @@ export class UniversalPlayerController {
       return;
     }
 
-    // Dedicated clean Left/Right ribbon inside bottom button row (.vp-btn-row) & topbar (.vp-top-actions)
     if (root === this.overlayEl && (dir === 'left' || dir === 'right')) {
       const rowContainer = current.closest('.vp-btn-row') ?? current.closest('.vp-top-actions');
       if (rowContainer) {
-        const rowItems = Array.from(rowContainer.querySelectorAll<HTMLElement>('[data-focusable]')).filter(
-          isVisible,
-        );
-        const idx = rowItems.indexOf(current);
-        if (idx >= 0) {
-          const nextIdx = dir === 'right' ? idx + 1 : idx - 1;
-          if (nextIdx >= 0 && nextIdx < rowItems.length) {
-            setOverlayTvFocus(rowItems[nextIdx]);
-          }
+        const step = stepLinearFocusRibbon(rowContainer, '[data-focusable]', current, dir, isVisible);
+        if (step.handled) {
+          if (step.target) setOverlayTvFocus(step.target);
           return;
         }
       }
     }
 
-    // Explicit Up from bottom button row always lands cleanly on the timeline (#vp-seek)
-    if (root === this.overlayEl && dir === 'up' && current.closest('.vp-btn-row')) {
-      if (isVisible(this.osdSeekBar)) {
-        setOverlayTvFocus(this.osdSeekBar);
-        return;
-      }
+    if (root === this.overlayEl && dir === 'up' && current.closest('.vp-btn-row') && isVisible(this.osdSeekBar)) {
+      setOverlayTvFocus(this.osdSeekBar);
+      return;
     }
 
-    // 2D geometric spatial stepping for everything else (settings popover, topbar <-> skip <-> seek)
-    const curRect = current.getBoundingClientRect();
-    const cx = curRect.left + curRect.width / 2;
-    const cy = curRect.top + curRect.height / 2;
-
-    let best: HTMLElement | null = null;
-    let bestScore = Number.POSITIVE_INFINITY;
-
-    for (const el of focusables) {
-      if (el === current) continue;
-      const r = el.getBoundingClientRect();
-      const dx = r.left + r.width / 2 - cx;
-      const dy = r.top + r.height / 2 - cy;
-
-      let primary = 0;
-      let secondary = 0;
-      if (dir === 'right') {
-        if (dx <= 6) continue;
-        primary = dx;
-        secondary = Math.abs(dy);
-      } else if (dir === 'left') {
-        if (dx >= -6) continue;
-        primary = -dx;
-        secondary = Math.abs(dy);
-      } else if (dir === 'down') {
-        if (dy <= 6) continue;
-        primary = dy;
-        secondary = Math.abs(dx);
-      } else {
-        if (dy >= -6) continue;
-        primary = -dy;
-        secondary = Math.abs(dx);
-      }
-
-      const overlapBonus =
-        dir === 'up' || dir === 'down'
-          ? r.left < curRect.right && r.right > curRect.left
-            ? 0.55
-            : 1.0
-          : r.top < curRect.bottom && r.bottom > curRect.top
-            ? 0.55
-            : 1.0;
-
-      const score = (primary + secondary * 2.4) * overlapBonus;
-      if (score < bestScore) {
-        bestScore = score;
-        best = el;
-      }
-    }
-
-    if (best) {
-      setOverlayTvFocus(best);
-    }
+    const best = findBestGeometricFocusTarget(current, focusables, dir, { minDelta: 6 });
+    if (best) setOverlayTvFocus(best);
   }
 
   private getEffectiveVideoDurationSec(): number {
@@ -1715,6 +1659,133 @@ export class UniversalPlayerController {
     }
   }
 
+  private populateVideoTrackSelectors(session: PlaybackSessionResponse): void {
+    this.audioSelectEl.innerHTML = '';
+    if (session.decision.audio_tracks.length === 0) {
+      this.audioSelectEl.innerHTML = '<option value="">Standard</option>';
+    } else {
+      for (const t of session.decision.audio_tracks) {
+        const opt = document.createElement('option');
+        opt.value = String(t.index);
+        opt.textContent = `${t.language?.toUpperCase() ?? 'UND'} · ${t.codec_name.toUpperCase()}${t.channels ? ` ${t.channels}ch` : ''}${t.title ? ` (${t.title})` : ''}`;
+        if (t.index === session.decision.selected_audio_index) opt.selected = true;
+        this.audioSelectEl.appendChild(opt);
+      }
+    }
+
+    this.subSelectEl.innerHTML = '<option value="off">Aus</option>';
+    for (const st of session.decision.subtitle_tracks) {
+      const opt = document.createElement('option');
+      opt.value = `emb:${st.index}`;
+      opt.textContent = `${st.language?.toUpperCase() ?? 'UND'} · ${st.codec_name.toUpperCase()}${st.title ? ` (${st.title})` : ''}`;
+      if (st.index === session.decision.selected_subtitle_index) opt.selected = true;
+      this.subSelectEl.appendChild(opt);
+    }
+  }
+
+  private async attachHlsStream(session: PlaybackSessionResponse): Promise<void> {
+    this.showLoader('Lade HLS-Segmente...');
+    const isNativeIosHls =
+      /iphone|ipad|ipod/i.test(navigator.userAgent) &&
+      Boolean(this.videoEl.canPlayType('application/vnd.apple.mpegurl'));
+
+    const { default: Hls } = isNativeIosHls
+      ? { default: null }
+      : await import('hls.js/dist/hls.light.min.mjs');
+
+    if (!isNativeIosHls && Hls && Hls.isSupported()) {
+      this.lastVideoTimeUpdateSec = -1;
+      this.lastHlsStallKickMs = 0;
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        startPosition: 0,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        maxBufferHole: 0.8,
+        nudgeOffset: 0.2,
+        nudgeMaxRetry: 8,
+        manifestLoadingTimeOut: 20000,
+        manifestLoadingMaxRetry: 6,
+        levelLoadingTimeOut: 20000,
+        levelLoadingMaxRetry: 6,
+        fragLoadingTimeOut: 25000,
+        fragLoadingMaxRetry: 6,
+      });
+      this.hls = hls;
+      hls.loadSource(session.stream_url);
+      hls.attachMedia(this.videoEl);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => this.attemptPlay());
+      hls.on(Hls.Events.ERROR, (_ev, data) => this.handleHlsError(Hls, data));
+      return;
+    }
+
+    if (this.videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      this.videoEl.src = session.stream_url;
+      this.videoEl.load();
+      this.attemptPlay();
+    } else {
+      this.showError('Dieser Browser unterstützt kein HLS-Streaming.');
+    }
+  }
+
+  private handleHlsError(
+    HlsCtor: typeof import('hls.js/dist/hls.light.min.mjs').default,
+    data: { fatal: boolean; details?: string; type: string },
+  ): void {
+    if (!data.fatal) {
+      if (data.details === 'bufferStalledError' && !this.videoEl.paused) {
+        const now = Date.now();
+        if (now - this.lastHlsStallKickMs > 1200) {
+          this.lastHlsStallKickMs = now;
+          try {
+            this.hls?.startLoad();
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return;
+    }
+    if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR && this.hlsRecoverAttempts < 4) {
+      this.hlsRecoverAttempts++;
+      this.showLoader(`Netzwerk-Neuversuch (${this.hlsRecoverAttempts}/4)...`);
+      this.hls?.startLoad();
+    } else if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR && this.hlsRecoverAttempts < 4) {
+      this.hlsRecoverAttempts++;
+      this.hls?.recoverMediaError();
+    } else {
+      this.showError(`HLS-Fehler (${data.details || data.type})`);
+    }
+  }
+
+  private fetchVideoAnalysisInBackground(targetFileId: string): void {
+    const applyAnalysis = (analysis: VideoAnalysisRecord) => {
+      if (this.currentSession?.media_file_id !== targetFileId) return;
+      this.currentAnalysis = analysis;
+      this.applyVideoAspectTransform();
+      this.renderSeekSegments();
+      this.checkActiveSkipSegment();
+    };
+    void api
+      .getFileVideoAnalysis(targetFileId)
+      .then((analysis) => {
+        applyAnalysis(analysis);
+        if (!analysis.segments_analyzed_at) {
+          window.setTimeout(() => {
+            if (this.currentSession?.media_file_id !== targetFileId) return;
+            void api
+              .getFileVideoAnalysis(targetFileId)
+              .then(applyAnalysis)
+              .catch(() => {});
+          }, 7000);
+        }
+      })
+      .catch(() => {
+        // Optional analysis failure never disrupts playback
+      });
+  }
+
   public async playVideo(opts: PlayVideoOptions): Promise<void> {
     this.closeAudio();
     this.toggleSettingsPopover(false);
@@ -1723,7 +1794,6 @@ export class UniversalPlayerController {
     this.autoSkippedIds.clear();
     this.osdSeekSegments.innerHTML = '';
 
-    // Open overlay & enter fullscreen SYNCHRONOUSLY inside user's click gesture BEFORE any await!
     this.overlayEl.classList.remove('hidden');
     document.body.classList.add('video-open');
     this.tryEnterFullscreen();
@@ -1736,13 +1806,8 @@ export class UniversalPlayerController {
     this.cropBadgeEl.classList.add('hidden');
     this.errorBoxEl.classList.add('hidden');
     this.tapPlayBtnEl.classList.add('hidden');
+    this.nextBtnEl.classList.toggle('hidden', !opts.nextEpisode);
     this.showLoader('Bereite Stream vor...');
-
-    if (opts.nextEpisode) {
-      this.nextBtnEl.classList.remove('hidden');
-    } else {
-      this.nextBtnEl.classList.add('hidden');
-    }
 
     await this.teardownStreamOnly();
 
@@ -1767,7 +1832,6 @@ export class UniversalPlayerController {
       return;
     }
 
-    // Abort cleanly if user already closed overlay while session was negotiating
     if (!this.isVideoOpen()) {
       if (session.hls_session_id) void api.stopHlsSession(session.hls_session_id);
       return;
@@ -1781,101 +1845,10 @@ export class UniversalPlayerController {
           ? '🔄 Verlustfreier HLS-Remux'
           : `🚀 GPU-Transcode (${session.decision.video_encoder ?? 'x264'})`;
     this.modeBadgeEl.textContent = `${modeLabel} — ${session.decision.reason}`;
+    this.populateVideoTrackSelectors(session);
 
-    // Populate Audio & Subtitle dropdowns INSIDE the video player settings popover
-    this.audioSelectEl.innerHTML = '';
-    if (session.decision.audio_tracks.length === 0) {
-      this.audioSelectEl.innerHTML = '<option value="">Standard</option>';
-    } else {
-      for (const t of session.decision.audio_tracks) {
-        const opt = document.createElement('option');
-        opt.value = String(t.index);
-        opt.textContent = `${t.language?.toUpperCase() ?? 'UND'} · ${t.codec_name.toUpperCase()}${t.channels ? ` ${t.channels}ch` : ''}${t.title ? ` (${t.title})` : ''}`;
-        if (t.index === session.decision.selected_audio_index) opt.selected = true;
-        this.audioSelectEl.appendChild(opt);
-      }
-    }
-
-    this.subSelectEl.innerHTML = '<option value="off">Aus</option>';
-    for (const st of session.decision.subtitle_tracks) {
-      const opt = document.createElement('option');
-      opt.value = `emb:${st.index}`;
-      opt.textContent = `${st.language?.toUpperCase() ?? 'UND'} · ${st.codec_name.toUpperCase()}${st.title ? ` (${st.title})` : ''}`;
-      if (st.index === session.decision.selected_subtitle_index) opt.selected = true;
-      this.subSelectEl.appendChild(opt);
-    }
-
-    // Attach stream (Direct Play OR fMP4 HLS)
     if (session.hls_session_id) {
-      this.showLoader('Lade HLS-Segmente...');
-      const isNativeIosHls =
-        /iphone|ipad|ipod/i.test(navigator.userAgent) &&
-        Boolean(this.videoEl.canPlayType('application/vnd.apple.mpegurl'));
-
-      const { default: Hls } = isNativeIosHls
-        ? { default: null }
-        : await import('hls.js/dist/hls.light.min.mjs');
-
-      if (!isNativeIosHls && Hls && Hls.isSupported()) {
-        this.lastVideoTimeUpdateSec = -1;
-        this.lastHlsStallKickMs = 0;
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          startPosition: 0,
-          maxBufferLength: 30,
-          maxMaxBufferLength: 60,
-          maxBufferHole: 0.8,
-          nudgeOffset: 0.2,
-          nudgeMaxRetry: 8,
-          manifestLoadingTimeOut: 20000,
-          manifestLoadingMaxRetry: 6,
-          levelLoadingTimeOut: 20000,
-          levelLoadingMaxRetry: 6,
-          fragLoadingTimeOut: 25000,
-          fragLoadingMaxRetry: 6,
-        });
-        this.hls = hls;
-        hls.loadSource(session.stream_url);
-        hls.attachMedia(this.videoEl);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          this.attemptPlay();
-        });
-        hls.on(Hls.Events.ERROR, (_ev, data) => {
-          if (!data.fatal) {
-            // If playback hits the tail of an open EVENT playlist before EXT-X-TARGETDURATION timer fires,
-            // force an immediate playlist refresh so playback resumes in <1s instead of waiting 10-12s!
-            if (data.details === 'bufferStalledError' && !this.videoEl.paused) {
-              const now = Date.now();
-              if (now - this.lastHlsStallKickMs > 1200) {
-                this.lastHlsStallKickMs = now;
-                try {
-                  this.hls?.startLoad();
-                } catch {
-                  // ignore
-                }
-              }
-            }
-            return;
-          }
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && this.hlsRecoverAttempts < 4) {
-            this.hlsRecoverAttempts++;
-            this.showLoader(`Netzwerk-Neuversuch (${this.hlsRecoverAttempts}/4)...`);
-            this.hls?.startLoad();
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.hlsRecoverAttempts < 4) {
-            this.hlsRecoverAttempts++;
-            this.hls?.recoverMediaError();
-          } else {
-            this.showError(`HLS-Fehler (${data.details || data.type})`);
-          }
-        });
-      } else if (this.videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-        this.videoEl.src = session.stream_url;
-        this.videoEl.load();
-        this.attemptPlay();
-      } else {
-        this.showError('Dieser Browser unterstützt kein HLS-Streaming.');
-      }
+      await this.attachHlsStream(session);
     } else {
       this.videoEl.src = session.stream_url;
       if (session.resume_position_ms > 2000) {
@@ -1894,40 +1867,10 @@ export class UniversalPlayerController {
     this.applySelectedSubtitleTrack();
     this.syncVideoVolumeUi();
     this.lastTickAtMs = Date.now();
-
-    // Non-blocking background fetch for Black-Bar Crop (~1.5s) + Intro/Recap/Outro/Credits Skip Segments!
-    const targetFileId = session.media_file_id;
-    const applyAnalysis = (analysis: VideoAnalysisRecord) => {
-      if (this.currentSession?.media_file_id !== targetFileId) return;
-      this.currentAnalysis = analysis;
-      this.applyVideoAspectTransform();
-      this.renderSeekSegments();
-      this.checkActiveSkipSegment();
-    };
-    void api
-      .getFileVideoAnalysis(targetFileId)
-      .then((analysis) => {
-        applyAnalysis(analysis);
-        // If slow background segment analysis (audio fingerprint / credits) is still finishing,
-        // pick it up silently 7s later without blocking fast crop delivery!
-        if (!analysis.segments_analyzed_at) {
-          window.setTimeout(() => {
-            if (this.currentSession?.media_file_id !== targetFileId) return;
-            void api
-              .getFileVideoAnalysis(targetFileId)
-              .then(applyAnalysis)
-              .catch(() => {});
-          }, 7000);
-        }
-      })
-      .catch(() => {
-        // Optional analysis failure never disrupts playback
-      });
+    this.fetchVideoAnalysisInBackground(session.media_file_id);
 
     this.progressTimer = window.setInterval(() => {
-      if (!this.videoEl.paused) {
-        void this.flushVideoProgress(false, false);
-      }
+      if (!this.videoEl.paused) void this.flushVideoProgress(false, false);
     }, 15000);
   }
 
@@ -2035,96 +1978,26 @@ export class UniversalPlayerController {
   // PERSISTENT SPOTIFY / DEEZER-STYLE AUDIO PLAYER + FULL NOW-PLAYING VIEW
   // ==========================================================================
 
-  private wireAudioEvents(root: HTMLElement): void {
-    const togglePlay = () => {
-      if (!this.audioEl.src) return;
-      if (this.audioEl.paused) void this.audioEl.play().catch(() => {});
-      else this.audioEl.pause();
-    };
-    const toggleShuffle = () => {
-      this.audioShuffle = !this.audioShuffle;
-      this.dockShuffleBtn.classList.toggle('active', this.audioShuffle);
-      this.npShuffleBtn.classList.toggle('active', this.audioShuffle);
-    };
-    const cycleRepeat = () => {
-      this.audioRepeat =
-        this.audioRepeat === 'off' ? 'all' : this.audioRepeat === 'all' ? 'one' : 'off';
-      const iconHtml = this.audioRepeat === 'one' ? SVG_ICONS.repeatOne : SVG_ICONS.repeat;
-      const active = this.audioRepeat !== 'off';
-      this.dockRepeatBtn.innerHTML = iconHtml;
-      this.npRepeatBtn.innerHTML = iconHtml;
-      this.dockRepeatBtn.classList.toggle('active', active);
-      this.npRepeatBtn.classList.toggle('active', active);
-    };
-    const setSpeed = (val: string) => {
-      const rate = Number(val) || 1;
-      this.audioEl.playbackRate = rate;
-      this.dockSpeedEl.value = val;
-      this.npSpeedEl.value = val;
-    };
-    const setVolume = (val: string) => {
-      const v = Number(val);
-      if (!Number.isFinite(v)) return;
-      this.audioEl.volume = v;
-      this.dockVolEl.value = val;
-      this.npVolEl.value = val;
-      try {
-        localStorage.setItem(VOLUME_STORAGE_KEY, String(v));
-      } catch {
-        // ignore
-      }
-    };
-
-    root.querySelector('#ad-open-np')!.addEventListener('click', () => this.openNowPlaying());
-    root.querySelector('#ad-expand')!.addEventListener('click', () => this.openNowPlaying());
-    root.querySelector('#np-minimize')!.addEventListener('click', () => this.closeNowPlaying());
-    root.querySelector('#ad-close')!.addEventListener('click', () => this.closeAudio());
-
-    this.npGoArtistBtn.addEventListener('click', () => {
-      const cur = this.audioQueue[this.audioIndex];
-      if (cur && this.onOpenArtistCb) {
-        this.closeNowPlaying();
-        this.onOpenArtistCb(cur.mediaItemId);
+  private bindAudioSeekSlider(el: HTMLInputElement): void {
+    el.addEventListener('input', () => {
+      this.isSeekingAudio = true;
+      const pct = Number(el.value) / 1000;
+      if (Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 0) {
+        const t = fmtClock(this.audioEl.duration * pct);
+        this.dockTimeCur.textContent = t;
+        this.npTimeCur.textContent = t;
       }
     });
+    el.addEventListener('change', () => {
+      const pct = Number(el.value) / 1000;
+      this.isSeekingAudio = false;
+      if (Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 0) {
+        this.audioEl.currentTime = this.audioEl.duration * pct;
+      }
+    });
+  }
 
-    this.dockPlayBtn.addEventListener('click', togglePlay);
-    this.npPlayBtn.addEventListener('click', togglePlay);
-    root.querySelector('#ad-prev')!.addEventListener('click', () => this.stepAudio(-1));
-    root.querySelector('#ad-next')!.addEventListener('click', () => this.stepAudio(1));
-    root.querySelector('#np-prev')!.addEventListener('click', () => this.stepAudio(-1));
-    root.querySelector('#np-next')!.addEventListener('click', () => this.stepAudio(1));
-    this.dockShuffleBtn.addEventListener('click', toggleShuffle);
-    this.npShuffleBtn.addEventListener('click', toggleShuffle);
-    this.dockRepeatBtn.addEventListener('click', cycleRepeat);
-    this.npRepeatBtn.addEventListener('click', cycleRepeat);
-
-    this.dockSpeedEl.addEventListener('change', () => setSpeed(this.dockSpeedEl.value));
-    this.npSpeedEl.addEventListener('change', () => setSpeed(this.npSpeedEl.value));
-    this.dockVolEl.addEventListener('input', () => setVolume(this.dockVolEl.value));
-    this.npVolEl.addEventListener('input', () => setVolume(this.npVolEl.value));
-
-    const bindSeek = (el: HTMLInputElement) => {
-      el.addEventListener('input', () => {
-        this.isSeekingAudio = true;
-        const pct = Number(el.value) / 1000;
-        if (Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 0) {
-          const t = fmtClock(this.audioEl.duration * pct);
-          this.dockTimeCur.textContent = t;
-          this.npTimeCur.textContent = t;
-        }
-      });
-      el.addEventListener('change', () => {
-        const pct = Number(el.value) / 1000;
-        this.isSeekingAudio = false;
-        if (Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 0) {
-          this.audioEl.currentTime = this.audioEl.duration * pct;
-        }
-      });
-    };
-    bindSeek(this.dockSeekEl);
-    bindSeek(this.npSeekEl);
-
+  private wireAudioMediaElementEvents(): void {
     this.audioEl.addEventListener('play', () => {
       this.dockPlayBtn.innerHTML = SVG_ICONS.pause;
       this.npPlayBtn.innerHTML = SVG_ICONS.pause;
@@ -2147,6 +2020,77 @@ export class UniversalPlayerController {
       }
       this.stepAudio(1);
     });
+  }
+
+  private wireAudioEvents(root: HTMLElement): void {
+    const togglePlay = () => {
+      if (!this.audioEl.src) return;
+      if (this.audioEl.paused) void this.audioEl.play().catch(() => {});
+      else this.audioEl.pause();
+    };
+    const toggleShuffle = () => {
+      this.audioShuffle = !this.audioShuffle;
+      this.dockShuffleBtn.classList.toggle('active', this.audioShuffle);
+      this.npShuffleBtn.classList.toggle('active', this.audioShuffle);
+    };
+    const cycleRepeat = () => {
+      this.audioRepeat =
+        this.audioRepeat === 'off' ? 'all' : this.audioRepeat === 'all' ? 'one' : 'off';
+      const iconHtml = this.audioRepeat === 'one' ? SVG_ICONS.repeatOne : SVG_ICONS.repeat;
+      const active = this.audioRepeat !== 'off';
+      this.dockRepeatBtn.innerHTML = iconHtml;
+      this.npRepeatBtn.innerHTML = iconHtml;
+      this.dockRepeatBtn.classList.toggle('active', active);
+      this.npRepeatBtn.classList.toggle('active', active);
+    };
+    const setSpeed = (val: string) => {
+      this.audioEl.playbackRate = Number(val) || 1;
+      this.dockSpeedEl.value = val;
+      this.npSpeedEl.value = val;
+    };
+    const setVolume = (val: string) => {
+      const v = Number(val);
+      if (!Number.isFinite(v)) return;
+      this.audioEl.volume = v;
+      this.dockVolEl.value = val;
+      this.npVolEl.value = val;
+      try {
+        localStorage.setItem(VOLUME_STORAGE_KEY, String(v));
+      } catch {
+        // ignore
+      }
+    };
+
+    root.querySelector('#ad-open-np')!.addEventListener('click', () => this.openNowPlaying());
+    root.querySelector('#ad-expand')!.addEventListener('click', () => this.openNowPlaying());
+    root.querySelector('#np-minimize')!.addEventListener('click', () => this.closeNowPlaying());
+    root.querySelector('#ad-close')!.addEventListener('click', () => this.closeAudio());
+    this.npGoArtistBtn.addEventListener('click', () => {
+      const cur = this.audioQueue[this.audioIndex];
+      if (cur && this.onOpenArtistCb) {
+        this.closeNowPlaying();
+        this.onOpenArtistCb(cur.mediaItemId);
+      }
+    });
+
+    this.dockPlayBtn.addEventListener('click', togglePlay);
+    this.npPlayBtn.addEventListener('click', togglePlay);
+    root.querySelector('#ad-prev')!.addEventListener('click', () => this.stepAudio(-1));
+    root.querySelector('#ad-next')!.addEventListener('click', () => this.stepAudio(1));
+    root.querySelector('#np-prev')!.addEventListener('click', () => this.stepAudio(-1));
+    root.querySelector('#np-next')!.addEventListener('click', () => this.stepAudio(1));
+    this.dockShuffleBtn.addEventListener('click', toggleShuffle);
+    this.npShuffleBtn.addEventListener('click', toggleShuffle);
+    this.dockRepeatBtn.addEventListener('click', cycleRepeat);
+    this.npRepeatBtn.addEventListener('click', cycleRepeat);
+    this.dockSpeedEl.addEventListener('change', () => setSpeed(this.dockSpeedEl.value));
+    this.npSpeedEl.addEventListener('change', () => setSpeed(this.npSpeedEl.value));
+    this.dockVolEl.addEventListener('input', () => setVolume(this.dockVolEl.value));
+    this.npVolEl.addEventListener('input', () => setVolume(this.npVolEl.value));
+
+    this.bindAudioSeekSlider(this.dockSeekEl);
+    this.bindAudioSeekSlider(this.npSeekEl);
+    this.wireAudioMediaElementEvents();
   }
 
   public onAudioStateChange(listener: (st: AudioNowPlayingState) => void): () => void {

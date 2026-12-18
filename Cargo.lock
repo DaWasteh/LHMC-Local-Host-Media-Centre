@@ -2006,7 +2006,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lhmc-core"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anyhow",
  "axum",
@@ -2032,7 +2032,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-db"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "blake3",
  "rusqlite",
@@ -2045,7 +2045,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-discovery"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "local-ip-address",
  "mdns-sd",
@@ -2056,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-hash"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "blake3",
  "tempfile",
@@ -2065,7 +2065,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-hub"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -2078,7 +2078,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-metadata"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "image",
  "lhmc-db",
@@ -2096,7 +2096,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-parser"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "regex",
  "serde",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-scanner"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "lhmc-db",
  "lhmc-hash",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-server"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2152,7 +2152,7 @@ dependencies = [
 
 [[package]]
 name = "lhmc-transcode"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "axum",
  "lhmc-db",

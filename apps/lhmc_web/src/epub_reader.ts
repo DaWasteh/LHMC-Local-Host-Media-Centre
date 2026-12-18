@@ -116,26 +116,8 @@ export function closeEpubReader(): void {
   }
 }
 
-/**
- * Integrated OLED / Sepia / Light In-Browser EPUB Reader (code-split lazy chunk!).
- * Streams individual sanitized chapters from `/api/v1/books/{file_id}/manifest` & `/chapter/{idx}`
- * and auto-syncs per-profile cross-device reading position (`ch:<idx>:<scrollPct>`).
- */
-export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void> {
-  if (activeOverlay) {
-    closeEpubReader();
-  }
-
-  const prefs = loadPrefs();
-  let manifest: EpubReaderManifest | null = null;
-  let currentChapter = 0;
-  let scrollSaveTimer: number | null = null;
-  let lastSavedLocator = '';
-
-  const overlay = document.createElement('div');
-  overlay.id = 'epub-reader-overlay';
-  overlay.className = `epub-reader theme-${prefs.theme} font-${prefs.font}`;
-  overlay.innerHTML = `
+function buildEpubReaderMarkup(opts: OpenEpubReaderOptions, prefs: ReaderPrefs): string {
+  return `
     <header class="er-topbar">
       <div class="er-top-left">
         <button id="er-close" class="er-btn" data-focusable title="Schließen (Esc)">← Zurück</button>
@@ -191,7 +173,128 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
       <button id="er-next" class="er-btn">Weiter ›</button>
     </footer>
   `;
+}
 
+function computeScrollPercent(scrollEl: HTMLElement): number {
+  const scrollable = scrollEl.scrollHeight - scrollEl.clientHeight;
+  if (scrollable <= 8) return 0;
+  return Math.min(100, Math.max(0, Math.round((scrollEl.scrollTop / scrollable) * 100)));
+}
+
+function computeBookPercent(
+  manifest: EpubReaderManifest | null,
+  currentChapter: number,
+  scrollEl: HTMLElement,
+): number {
+  if (!manifest || manifest.chapter_count <= 0) return 0;
+  const scrollable = scrollEl.scrollHeight - scrollEl.clientHeight;
+  const chScroll =
+    scrollable <= 8
+      ? currentChapter >= manifest.chapter_count - 1
+        ? 1
+        : 0
+      : Math.min(1, Math.max(0, scrollEl.scrollTop / scrollable));
+
+  const totalChars = manifest.total_text_chars ?? 0;
+  if (totalChars > 0 && manifest.chapters.length === manifest.chapter_count) {
+    let charsBefore = 0;
+    for (let i = 0; i < currentChapter; i++) {
+      charsBefore += manifest.chapters[i]?.text_chars ?? 0;
+    }
+    const curChars = manifest.chapters[currentChapter]?.text_chars ?? 0;
+    const raw = ((charsBefore + chScroll * curChars) / totalChars) * 100;
+    if (chScroll === 0 && raw < 1.5) return 0;
+    return Math.min(100, Math.max(0, Math.round(raw)));
+  }
+
+  return Math.min(100, Math.max(0, Math.round(((currentChapter + chScroll) / manifest.chapter_count) * 100)));
+}
+
+function wireEpubReaderAppearanceControls(
+  overlay: HTMLElement,
+  contentEl: HTMLElement,
+  prefs: ReaderPrefs,
+): void {
+  overlay.querySelectorAll<HTMLButtonElement>('[data-er-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextTheme = btn.dataset.erTheme as ReaderTheme;
+      prefs.theme = nextTheme;
+      savePrefs(prefs);
+      overlay.classList.remove('theme-paper', 'theme-night', 'theme-slate', 'theme-oled');
+      overlay.classList.add(`theme-${nextTheme}`);
+      overlay.querySelectorAll('.er-theme-chip').forEach((c) => c.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+
+  const applyFont = () => {
+    contentEl.style.fontSize = `${prefs.fontSize}px`;
+    overlay.classList.remove('font-serif', 'font-sans');
+    overlay.classList.add(`font-${prefs.font}`);
+    overlay.querySelector('#er-font-fam')!.textContent = prefs.font === 'serif' ? 'Serif' : 'Sans';
+    savePrefs(prefs);
+  };
+
+  overlay.querySelector('#er-font-dec')!.addEventListener('click', () => {
+    prefs.fontSize = Math.max(14, prefs.fontSize - 2);
+    applyFont();
+  });
+  overlay.querySelector('#er-font-inc')!.addEventListener('click', () => {
+    prefs.fontSize = Math.min(28, prefs.fontSize + 2);
+    applyFont();
+  });
+  overlay.querySelector('#er-font-fam')!.addEventListener('click', () => {
+    prefs.font = prefs.font === 'serif' ? 'sans' : 'serif';
+    applyFont();
+  });
+}
+
+function wireEpubTouchSwipe(
+  scrollEl: HTMLElement,
+  stepChapter: (delta: -1 | 1) => void,
+): void {
+  let touchStartX = 0;
+  let touchStartY = 0;
+  scrollEl.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }
+    },
+    { passive: true },
+  );
+  scrollEl.addEventListener(
+    'touchend',
+    (e) => {
+      if (e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = Math.abs(e.changedTouches[0].clientY - touchStartY);
+      if (Math.abs(dx) > 80 && dy < 55) stepChapter(dx < 0 ? 1 : -1);
+    },
+    { passive: true },
+  );
+}
+
+/**
+ * Integrated OLED / Sepia / Light In-Browser EPUB Reader (code-split lazy chunk!).
+ * Streams individual sanitized chapters from `/api/v1/books/{file_id}/manifest` & `/chapter/{idx}`
+ * and auto-syncs per-profile cross-device reading position (`ch:<idx>:<scrollPct>`).
+ */
+export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void> {
+  if (activeOverlay) closeEpubReader();
+
+  const prefs = loadPrefs();
+  let manifest: EpubReaderManifest | null = null;
+  let currentChapter = 0;
+  let scrollSaveTimer: number | null = null;
+  let lastSavedLocator = '';
+
+  const overlay = document.createElement('div');
+  overlay.id = 'epub-reader-overlay';
+  overlay.className = `epub-reader theme-${prefs.theme} font-${prefs.font}`;
+  overlay.innerHTML = buildEpubReaderMarkup(opts, prefs);
   document.body.appendChild(overlay);
   document.body.classList.add('reader-open');
   activeOverlay = overlay;
@@ -208,44 +311,9 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
   const endPrevBtn = overlay.querySelector<HTMLButtonElement>('#er-end-prev')!;
   const endNextBtn = overlay.querySelector<HTMLButtonElement>('#er-end-next')!;
 
-  const computeScrollPct = (): number => {
-    const scrollable = scrollEl.scrollHeight - scrollEl.clientHeight;
-    if (scrollable <= 8) return 0;
-    return Math.min(100, Math.max(0, Math.round((scrollEl.scrollTop / scrollable) * 100)));
-  };
-
-  const computeBookPct = (): number => {
-    if (!manifest || manifest.chapter_count <= 0) return 0;
-    const scrollable = scrollEl.scrollHeight - scrollEl.clientHeight;
-    const chScroll =
-      scrollable <= 8
-        ? currentChapter >= manifest.chapter_count - 1
-          ? 1
-          : 0
-        : Math.min(1, Math.max(0, scrollEl.scrollTop / scrollable));
-
-    const totalChars = manifest.total_text_chars ?? 0;
-    if (totalChars > 0 && manifest.chapters.length === manifest.chapter_count) {
-      let charsBefore = 0;
-      for (let i = 0; i < currentChapter; i++) {
-        charsBefore += manifest.chapters[i]?.text_chars ?? 0;
-      }
-      const curChars = manifest.chapters[currentChapter]?.text_chars ?? 0;
-      const readChars = charsBefore + chScroll * curChars;
-      const raw = (readChars / totalChars) * 100;
-      // If standing at the very top of a prose chapter preceded only by tiny cover/title pages (< 1.5%), show 0% until scrolling begins
-      if (chScroll === 0 && raw < 1.5) return 0;
-      return Math.min(100, Math.max(0, Math.round(raw)));
-    }
-
-    // Fallback for image-only EPUBs (0 text characters across all spine entries)
-    const raw = ((currentChapter + chScroll) / manifest.chapter_count) * 100;
-    return Math.min(100, Math.max(0, Math.round(raw)));
-  };
-
   const updateProgressBar = (): void => {
     if (!manifest) return;
-    const pct = computeBookPct();
+    const pct = computeBookPercent(manifest, currentChapter, scrollEl);
     progLabelEl.textContent = `Kapitel ${currentChapter + 1} / ${manifest.chapter_count} · ${pct} %`;
     progFillEl.style.width = `${pct}%`;
     const atFirst = currentChapter <= 0;
@@ -258,12 +326,9 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
 
   const persistProgress = async (notifyUi = false): Promise<void> => {
     if (!manifest || !opts.contentHash) return;
-    const scrollPct = computeScrollPct();
-    const bookPct = computeBookPct();
-    // Don't pollute "Weiterschauen" when user merely peeks at the cover (0%) without turning a page or scrolling
-    if (!opts.initialLocator && currentChapter === 0 && scrollPct === 0 && bookPct === 0) {
-      return;
-    }
+    const scrollPct = computeScrollPercent(scrollEl);
+    const bookPct = computeBookPercent(manifest, currentChapter, scrollEl);
+    if (!opts.initialLocator && currentChapter === 0 && scrollPct === 0 && bookPct === 0) return;
     const locator = `ch:${currentChapter}:${scrollPct}`;
     if (!notifyUi && locator === lastSavedLocator) return;
     lastSavedLocator = locator;
@@ -298,9 +363,8 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
       .join('');
     tocListEl.querySelectorAll<HTMLButtonElement>('[data-er-ch]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.erCh || 0);
         tocDrawerEl.classList.add('hidden');
-        void loadChapter(idx, 0);
+        void loadChapter(Number(btn.dataset.erCh || 0), 0);
       });
     });
   };
@@ -316,12 +380,9 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
     try {
       const ch = await api.getBookChapter(opts.fileId, clamped);
       chapterSubEl.textContent = `${ch.title}${opts.author ? ` · ${opts.author}` : ''}`;
-      // Server-side strictly sanitized HTML (zero scripts/events/styles; assets rewritten to /api/v1/books/{id}/asset/...)
       contentEl.innerHTML = ch.html.trim()
         ? ch.html
         : `<p style="opacity:0.7;text-align:center;margin:48px 0">Leerer Abschnitt (Kapitel ${clamped + 1})</p>`;
-
-      // Wire internal chapter links cleanly
       contentEl.querySelectorAll<HTMLAnchorElement>('a[data-epub-chapter]').forEach((a) => {
         a.addEventListener('click', (e) => {
           e.preventDefault();
@@ -329,15 +390,9 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
           if (!Number.isNaN(targetIdx)) void loadChapter(targetIdx, 0);
         });
       });
-
-      // Restore scroll offset (or top of chapter)
       requestAnimationFrame(() => {
-        if (restoreScrollPct > 0) {
-          const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-          scrollEl.scrollTop = Math.round((restoreScrollPct / 100) * maxScroll);
-        } else {
-          scrollEl.scrollTop = 0;
-        }
+        const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+        scrollEl.scrollTop = restoreScrollPct > 0 ? Math.round((restoreScrollPct / 100) * maxScroll) : 0;
         updateProgressBar();
         void persistProgress(false);
       });
@@ -346,23 +401,31 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
     }
   };
 
-  // Controls
+  const stepChapter = (delta: -1 | 1) => {
+    if (!manifest) return;
+    const next = currentChapter + delta;
+    if (next >= 0 && next < manifest.chapter_count) void loadChapter(next, 0);
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       void handleClose();
-    } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
-      if (scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 24) {
-        if (manifest && currentChapter < manifest.chapter_count - 1) {
-          e.preventDefault();
-          void loadChapter(currentChapter + 1, 0);
-        }
-      }
-    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-      if (scrollEl.scrollTop <= 8 && currentChapter > 0) {
-        e.preventDefault();
-        void loadChapter(currentChapter - 1, 0);
-      }
+    } else if (
+      (e.key === 'ArrowRight' || e.key === 'PageDown') &&
+      scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 24 &&
+      manifest &&
+      currentChapter < manifest.chapter_count - 1
+    ) {
+      e.preventDefault();
+      void loadChapter(currentChapter + 1, 0);
+    } else if (
+      (e.key === 'ArrowLeft' || e.key === 'PageUp') &&
+      scrollEl.scrollTop <= 8 &&
+      currentChapter > 0
+    ) {
+      e.preventDefault();
+      void loadChapter(currentChapter - 1, 0);
     }
   };
 
@@ -376,90 +439,22 @@ export async function openEpubReader(opts: OpenEpubReaderOptions): Promise<void>
   };
 
   overlay.querySelector('#er-close')!.addEventListener('click', () => void handleClose());
-  overlay.querySelector('#er-toc-btn')!.addEventListener('click', () => {
-    tocDrawerEl.classList.toggle('hidden');
-  });
-  overlay.querySelector('#er-toc-close')!.addEventListener('click', () => {
-    tocDrawerEl.classList.add('hidden');
-  });
+  overlay.querySelector('#er-toc-btn')!.addEventListener('click', () => tocDrawerEl.classList.toggle('hidden'));
+  overlay.querySelector('#er-toc-close')!.addEventListener('click', () => tocDrawerEl.classList.add('hidden'));
+  prevBtn.addEventListener('click', () => stepChapter(-1));
+  nextBtn.addEventListener('click', () => stepChapter(1));
+  endPrevBtn.addEventListener('click', () => stepChapter(-1));
+  endNextBtn.addEventListener('click', () => stepChapter(1));
 
-  prevBtn.addEventListener('click', () => void loadChapter(currentChapter - 1, 0));
-  nextBtn.addEventListener('click', () => void loadChapter(currentChapter + 1, 0));
-  endPrevBtn.addEventListener('click', () => void loadChapter(currentChapter - 1, 0));
-  endNextBtn.addEventListener('click', () => void loadChapter(currentChapter + 1, 0));
-
-  overlay.querySelectorAll<HTMLButtonElement>('[data-er-theme]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const nextTheme = btn.dataset.erTheme as ReaderTheme;
-      prefs.theme = nextTheme;
-      savePrefs(prefs);
-      overlay.classList.remove('theme-paper', 'theme-night', 'theme-slate', 'theme-oled');
-      overlay.classList.add(`theme-${nextTheme}`);
-      overlay.querySelectorAll('.er-theme-chip').forEach((c) => c.classList.remove('active'));
-      btn.classList.add('active');
-    });
-  });
-
-  const applyFont = () => {
-    contentEl.style.fontSize = `${prefs.fontSize}px`;
-    overlay.classList.remove('font-serif', 'font-sans');
-    overlay.classList.add(`font-${prefs.font}`);
-    overlay.querySelector('#er-font-fam')!.textContent = prefs.font === 'serif' ? 'Serif' : 'Sans';
-    savePrefs(prefs);
-  };
-
-  overlay.querySelector('#er-font-dec')!.addEventListener('click', () => {
-    prefs.fontSize = Math.max(14, prefs.fontSize - 2);
-    applyFont();
-  });
-  overlay.querySelector('#er-font-inc')!.addEventListener('click', () => {
-    prefs.fontSize = Math.min(28, prefs.fontSize + 2);
-    applyFont();
-  });
-  overlay.querySelector('#er-font-fam')!.addEventListener('click', () => {
-    prefs.font = prefs.font === 'serif' ? 'sans' : 'serif';
-    applyFont();
-  });
-
+  wireEpubReaderAppearanceControls(overlay, contentEl, prefs);
+  wireEpubTouchSwipe(scrollEl, stepChapter);
   scrollEl.addEventListener('scroll', () => {
     updateProgressBar();
     if (scrollSaveTimer != null) clearTimeout(scrollSaveTimer);
     scrollSaveTimer = window.setTimeout(() => void persistProgress(false), 1800);
   });
-
-  // Mobile horizontal swipe between chapters
-  let touchStartX = 0;
-  let touchStartY = 0;
-  scrollEl.addEventListener(
-    'touchstart',
-    (e) => {
-      if (e.touches.length === 1) {
-        touchStartX = e.touches[0].clientX;
-        touchStartY = e.touches[0].clientY;
-      }
-    },
-    { passive: true },
-  );
-  scrollEl.addEventListener(
-    'touchend',
-    (e) => {
-      if (e.changedTouches.length !== 1 || !manifest) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = Math.abs(e.changedTouches[0].clientY - touchStartY);
-      if (Math.abs(dx) > 80 && dy < 55) {
-        if (dx < 0 && currentChapter < manifest.chapter_count - 1) {
-          void loadChapter(currentChapter + 1, 0);
-        } else if (dx > 0 && currentChapter > 0) {
-          void loadChapter(currentChapter - 1, 0);
-        }
-      }
-    },
-    { passive: true },
-  );
-
   window.addEventListener('keydown', onKeyDown);
 
-  // Load book manifest & initial chapter
   try {
     manifest = await api.getBookManifest(opts.fileId);
     overlay.querySelector('#er-book-title')!.textContent = manifest.title || opts.title;

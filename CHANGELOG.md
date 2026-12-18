@@ -4,6 +4,18 @@ Alle wesentlichen Änderungen an **LHMC – Local Host Media Centre** werden in 
 
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
+## [0.0.6] - 2026-12-19
+
+### Geändert & Bereinigt (Fallow Code-Qualitäts- & Komplexitäts-Audit)
+- **Dead-Code-Bereinigung (0 ungenutzte Exports / Dateien):**
+  - Ungenutzte Exports (`getParentToken` in `apps/lhmc_web/src/api.ts`, `VideoAspectMode` & `AudioQueueItem` in `apps/lhmc_web/src/player.ts`) auf modul-intern umgestellt.
+  - `build:webos`-Skript (`node webos/build-ipk.mjs`) in `apps/lhmc_web/package.json` registriert.
+- **Code-Duplikation vollständig eliminiert (10 Clone-Gruppen / 281 Zeilen → 0,0 %):**
+  - Gemeinsame räumliche Fokus-Helfer (`findBestGeometricFocusTarget`, `stepLinearFocusRibbon`, `SpatialDirection`) zwischen `spatial.ts` und `player.ts` geteilt.
+  - Gemeinsame Episodenzeilen-, Rating-Filter-, Watchlist-Badge- und Musik-Tag-Helfer zwischen `main.ts` und `franchise_ui.ts` extrahiert.
+- **Komplexitäts-Hotspots modularisiert (Fallow Health Score 87 A → 90 A; Complexity-Abzug 2,4 → 0,0):**
+  - Große monolithische Funktionen in `main.ts` (`renderDetailModal`, `renderSourcesDashboard`, `mountShell`, `renderCatalogView`, `renderHomeView`, `refreshCurrentView`), `player.ts` (`wireVideoEvents`, `moveVideoOsdFocus`, `playVideo`, `wireAudioEvents`, `constructor`), `spatial.ts` (`initSpatialNavigation`), `accounts_ui.ts` (`openAccountModal`), `franchise_ui.ts` (`renderFranchiseDetail`, `renderBookGroupModal`, `renderPlaylistsTab`), `epub_reader.ts` (`openEpubReader`) und `az_rail.ts` (`mountAzRail`) in klare, gut wartbare Hilfsfunktionen zerlegt (max. kognitive Komplexität von 167 auf 28 gesenkt).
+
 ## [0.0.5] - 2026-12-18
 
 ### Hinzugefügt

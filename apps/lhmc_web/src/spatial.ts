@@ -9,6 +9,25 @@
  * - Native LG webOS `cursorStateChange` handling so Magic Remote pointer & D-Pad coexist cleanly
  */
 
+export type SpatialDirection = 'up' | 'down' | 'left' | 'right';
+
+interface PalmSystemBridge {
+  activate?: () => void;
+  stageReady?: () => void;
+  platformBack?: () => void;
+}
+
+interface ActiveElementKind {
+  isTextInput: boolean;
+  isRangeInput: boolean;
+  isSelect: boolean;
+}
+
+export interface GeometricFocusOptions {
+  minDelta?: number;
+  skipElement?: (el: HTMLElement) => boolean;
+}
+
 let activeTvFocusedEl: HTMLElement | null = null;
 let dpadModeActive = false;
 
@@ -21,6 +40,12 @@ const OVERLAY_PRIORITY_SELECTORS = [
   '#lightbox-overlay:not(.hidden)',
   '#detail-backdrop:not(.hidden)',
 ];
+
+const SUPPORTS_SCROLL_OPTIONS = 'scrollBehavior' in document.documentElement.style;
+
+function getPalmSystem(): PalmSystemBridge | undefined {
+  return (window as unknown as { PalmSystem?: PalmSystemBridge }).PalmSystem;
+}
 
 function getActiveFocusRoot(): ParentNode {
   for (const sel of OVERLAY_PRIORITY_SELECTORS) {
@@ -41,7 +66,81 @@ function getFocusableElements(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('[data-focusable]')).filter(isVisibleFocusable);
 }
 
-const SUPPORTS_SCROLL_OPTIONS = 'scrollBehavior' in document.documentElement.style;
+/**
+ * Shared 2D geometric spatial focus selector used by both page D-Pad navigation and video OSD navigation.
+ * Strongly rewards targets that overlap along the orthogonal axis (column/row alignment).
+ */
+export function findBestGeometricFocusTarget(
+  current: HTMLElement,
+  focusables: HTMLElement[],
+  dir: SpatialDirection,
+  options: GeometricFocusOptions = {},
+): HTMLElement | null {
+  const minDelta = options.minDelta ?? 8;
+  const curRect = current.getBoundingClientRect();
+  const cx = curRect.left + curRect.width / 2;
+  const cy = curRect.top + curRect.height / 2;
+
+  let best: HTMLElement | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (const el of focusables) {
+    if (el === current || options.skipElement?.(el)) continue;
+
+    const r = el.getBoundingClientRect();
+    const dx = r.left + r.width / 2 - cx;
+    const dy = r.top + r.height / 2 - cy;
+
+    const delta = computeDirectionalDelta(dx, dy, dir, minDelta);
+    if (!delta) continue;
+
+    const overlap =
+      dir === 'up' || dir === 'down'
+        ? r.left < curRect.right && r.right > curRect.left
+        : r.top < curRect.bottom && r.bottom > curRect.top;
+
+    const score = (delta.primary + delta.secondary * 2.4) * (overlap ? 0.55 : 1.0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+
+  return best;
+}
+
+function computeDirectionalDelta(
+  dx: number,
+  dy: number,
+  dir: SpatialDirection,
+  minDelta: number,
+): { primary: number; secondary: number } | null {
+  if (dir === 'right') return dx > minDelta ? { primary: dx, secondary: Math.abs(dy) } : null;
+  if (dir === 'left') return dx < -minDelta ? { primary: -dx, secondary: Math.abs(dy) } : null;
+  if (dir === 'down') return dy > minDelta ? { primary: dy, secondary: Math.abs(dx) } : null;
+  return dy < -minDelta ? { primary: -dy, secondary: Math.abs(dx) } : null;
+}
+
+/**
+ * Steps Left/Right strictly within a single-row container (carousel, topbar, OSD button bar).
+ * Returns `{ handled: true, target }` when `current` is inside the container so edges stay put cleanly.
+ */
+export function stepLinearFocusRibbon(
+  container: Element,
+  selector: string,
+  current: HTMLElement,
+  dir: 'left' | 'right',
+  isVisible: (el: HTMLElement) => boolean = isVisibleFocusable,
+): { handled: boolean; target: HTMLElement | null } {
+  const items = Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(isVisible);
+  const idx = items.indexOf(current);
+  if (idx < 0) return { handled: false, target: null };
+  const nextIdx = dir === 'right' ? idx + 1 : idx - 1;
+  return {
+    handled: true,
+    target: nextIdx >= 0 && nextIdx < items.length ? items[nextIdx] : null,
+  };
+}
 
 function findScrollParent(el: HTMLElement, axis: 'x' | 'y'): HTMLElement | null {
   let node = el.parentElement;
@@ -63,15 +162,12 @@ function findScrollParent(el: HTMLElement, axis: 'x' | 'y'): HTMLElement | null 
 function legacyScrollIntoView(el: HTMLElement, block: ScrollLogicalPosition): void {
   const rect = el.getBoundingClientRect();
 
-  // Horizontal: center inside a carousel / scrollable row
   const xParent = findScrollParent(el, 'x');
   if (xParent) {
     const pRect = xParent.getBoundingClientRect();
-    const delta = rect.left + rect.width / 2 - (pRect.left + pRect.width / 2);
-    xParent.scrollLeft += delta;
+    xParent.scrollLeft += rect.left + rect.width / 2 - (pRect.left + pRect.width / 2);
   }
 
-  // Vertical: modal/overlay scroller or the window, keeping clear of the fixed topbar
   const yParent = findScrollParent(el, 'y');
   const topbar = document.querySelector<HTMLElement>('.topbar');
   const topInset = !yParent && topbar ? topbar.getBoundingClientRect().height + 16 : 16;
@@ -115,12 +211,7 @@ function setTvFocused(el: HTMLElement | null, scrollBlock: ScrollLogicalPosition
     legacyScrollIntoView(el, scrollBlock);
     return;
   }
-  el.scrollIntoView({
-    behavior: 'smooth',
-    block: scrollBlock,
-    inline: 'center',
-  });
-  // Guarantee focused cards/headers never slip behind the sticky topbar
+  el.scrollIntoView({ behavior: 'smooth', block: scrollBlock, inline: 'center' });
   if (!el.closest('.topbar') && !findScrollParent(el, 'y')) {
     requestAnimationFrame(() => {
       const topbar = document.querySelector<HTMLElement>('.topbar');
@@ -168,7 +259,6 @@ export function focusFirstInActiveView(preferredSelector?: string): void {
     }
     const candidates = getFocusableElements(root);
     if (candidates.length === 0) return;
-    // Prefer main content card / hero primary button over topbar brand button on Home
     const mainPreferred =
       root === document
         ? candidates.find((el) => el.id === 'hero-play' || el.classList.contains('media-card'))
@@ -177,7 +267,7 @@ export function focusFirstInActiveView(preferredSelector?: string): void {
   });
 }
 
-function normalizeDirection(e: KeyboardEvent): 'up' | 'down' | 'left' | 'right' | null {
+function normalizeDirection(e: KeyboardEvent): SpatialDirection | null {
   const k = e.key;
   const kc = e.keyCode;
   if (k === 'ArrowUp' || k === 'Up' || kc === 38) return 'up';
@@ -187,9 +277,213 @@ function normalizeDirection(e: KeyboardEvent): 'up' | 'down' | 'left' | 'right' 
   return null;
 }
 
-export function initSpatialNavigation(onBack: () => boolean): void {
+function classifyActiveElement(active: HTMLElement | null): ActiveElementKind {
+  if (!active) return { isTextInput: false, isRangeInput: false, isSelect: false };
+  const inputType = active.tagName === 'INPUT' ? (active as HTMLInputElement).type.toLowerCase() : '';
+  const isTextInput =
+    active.tagName === 'TEXTAREA' ||
+    (active.tagName === 'INPUT' && !['button', 'submit', 'checkbox', 'radio', 'range'].includes(inputType));
+  return {
+    isTextInput,
+    isRangeInput: inputType === 'range',
+    isSelect: active.tagName === 'SELECT',
+  };
+}
+
+function isBackKeyEvent(e: KeyboardEvent, isTextInput: boolean): boolean {
+  const kc = e.keyCode;
+  return (
+    e.key === 'Escape' ||
+    e.key === 'BrowserBack' ||
+    e.key === 'GoBack' ||
+    kc === 461 ||
+    kc === 10009 ||
+    (e.key === 'Backspace' && !isTextInput)
+  );
+}
+
+function handleBackKey(
+  e: KeyboardEvent,
+  active: HTMLElement | null,
+  kind: ActiveElementKind,
+  onBack: () => boolean,
+  palm: PalmSystemBridge | undefined,
+): void {
+  if ((kind.isTextInput || kind.isSelect || kind.isRangeInput) && active) {
+    active.blur();
+    e.preventDefault();
+    return;
+  }
+  const gateOpen = Boolean(document.querySelector('#profile-gate:not(.hidden)'));
+  if (gateOpen) return;
+
+  if (onBack()) {
+    e.preventDefault();
+    e.stopPropagation();
+    focusFirstInActiveView();
+  } else if (e.keyCode === 461 && palm?.platformBack) {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      palm.platformBack();
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+function handleEnterKey(
+  e: KeyboardEvent,
+  active: HTMLElement | null,
+  enterDpadMode: () => void,
+): void {
+  const targetEl =
+    active && active.matches?.('[data-focusable]')
+      ? active
+      : activeTvFocusedEl && isVisibleFocusable(activeTvFocusedEl)
+        ? activeTvFocusedEl
+        : null;
+  if (targetEl && targetEl.tagName !== 'SELECT' && targetEl.tagName !== 'INPUT') {
+    enterDpadMode();
+    e.preventDefault();
+    e.stopPropagation();
+    targetEl.click();
+  }
+}
+
+function tryHorizontalRibbonStep(current: HTMLElement, dir: SpatialDirection): boolean {
+  if (dir !== 'left' && dir !== 'right') return false;
+
+  const parentCarousel = current.closest('.carousel');
+  if (parentCarousel && current.classList.contains('media-card')) {
+    const step = stepLinearFocusRibbon(parentCarousel, '.media-card[data-focusable]', current, dir);
+    if (step.handled) {
+      if (step.target) setTvFocused(step.target, 'nearest');
+      return true;
+    }
+  }
+
+  const parentTopbar = current.closest('.topbar');
+  if (parentTopbar) {
+    const step = stepLinearFocusRibbon(parentTopbar, '[data-focusable]', current, dir);
+    if (step.handled) {
+      if (step.target) setTvFocused(step.target, 'nearest');
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function focusTopbarFallback(): void {
+  const topbar = document.querySelector<HTMLElement>('.topbar');
+  if (!topbar) return;
+  topbar.classList.remove('topbar-hidden');
+  const activeTab =
+    topbar.querySelector<HTMLElement>('.nav-tab.active[data-focusable]') ??
+    topbar.querySelector<HTMLElement>('[data-focusable]');
+  if (activeTab) setTvFocused(activeTab, 'nearest');
+}
+
+function handleSpatialDirection(
+  e: KeyboardEvent,
+  active: HTMLElement | null,
+  dir: SpatialDirection,
+  enterDpadMode: () => void,
+): void {
+  e.preventDefault();
+  e.stopPropagation();
+  enterDpadMode();
+
+  const root = getActiveFocusRoot();
+  const focusables = getFocusableElements(root);
+  if (focusables.length === 0) return;
+
+  const current =
+    active && active.matches?.('[data-focusable]') && focusables.includes(active)
+      ? active
+      : activeTvFocusedEl && focusables.includes(activeTvFocusedEl)
+        ? activeTvFocusedEl
+        : null;
+
+  if (!current) {
+    const startEl =
+      root === document
+        ? focusables.find((el) => el.id === 'hero-play' || el.classList.contains('media-card')) ??
+          focusables[0]
+        : focusables[0];
+    setTvFocused(startEl, 'nearest');
+    return;
+  }
+
+  if (tryHorizontalRibbonStep(current, dir)) return;
+
+  const best = findBestGeometricFocusTarget(current, focusables, dir, {
+    minDelta: 8,
+    skipElement: (el) =>
+      (dir === 'up' || dir === 'down') &&
+      el.classList.contains('card-remove-btn') &&
+      el.closest('.card-action-wrap') !== current.closest('.card-action-wrap'),
+  });
+
+  if (best) {
+    setTvFocused(best, dir === 'up' || dir === 'down' ? 'center' : 'nearest');
+  } else if (dir === 'up' && root === document) {
+    focusTopbarFallback();
+  }
+}
+
+function wireWebOsAndPointerHooks(
+  palm: PalmSystemBridge | undefined,
+  enterDpadMode: () => void,
+  revealPointer: () => void,
+): void {
+  try {
+    palm?.stageReady?.();
+  } catch {
+    // Ignore outside webOS
+  }
+  document.addEventListener('webOSRelaunch', () => {
+    try {
+      palm?.activate?.();
+    } catch {
+      // Ignore outside webOS
+    }
+    focusFirstInActiveView();
+  });
+
+  document.addEventListener('cursorStateChange', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ visibility?: boolean }>).detail;
+    if (detail?.visibility === false) {
+      enterDpadMode();
+      focusFirstInActiveView();
+    } else if (detail?.visibility === true) {
+      revealPointer();
+    }
+  });
+
   let lastPointerX = -1;
   let lastPointerY = -1;
+  window.addEventListener(
+    'pointermove',
+    (e: PointerEvent) => {
+      if (lastPointerX < 0) {
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        return;
+      }
+      if (Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY) > 24) {
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        revealPointer();
+      }
+    },
+    { passive: true },
+  );
+}
+
+export function initSpatialNavigation(onBack: () => boolean): void {
+  const palm = getPalmSystem();
 
   const enterDpadMode = () => {
     if (!dpadModeActive) {
@@ -211,59 +505,8 @@ export function initSpatialNavigation(onBack: () => boolean): void {
     }
   };
 
-  // Native LG webOS lifecycle hooks: always activate window on relaunch and mark stage ready
-  const palm = (window as unknown as {
-    PalmSystem?: {
-      activate?: () => void;
-      stageReady?: () => void;
-      platformBack?: () => void;
-    };
-  }).PalmSystem;
-  try {
-    palm?.stageReady?.();
-  } catch {
-    // Ignore outside webOS
-  }
-  document.addEventListener('webOSRelaunch', () => {
-    try {
-      palm?.activate?.();
-    } catch {
-      // Ignore outside webOS
-    }
-    focusFirstInActiveView();
-  });
+  wireWebOsAndPointerHooks(palm, enterDpadMode, revealPointer);
 
-  // Native LG webOS Magic Remote cursor visibility event (dismisses pointer on D-Pad press!)
-  document.addEventListener('cursorStateChange', (ev: Event) => {
-    const detail = (ev as CustomEvent<{ visibility?: boolean }>).detail;
-    if (detail?.visibility === false) {
-      enterDpadMode();
-      focusFirstInActiveView();
-    } else if (detail?.visibility === true) {
-      revealPointer();
-    }
-  });
-
-  // Only reveal cursor on intentional pointer motion (> 24px), ignoring tiny jitter on TVs
-  window.addEventListener(
-    'pointermove',
-    (e: PointerEvent) => {
-      if (lastPointerX < 0) {
-        lastPointerX = e.clientX;
-        lastPointerY = e.clientY;
-        return;
-      }
-      const dist = Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY);
-      if (dist > 24) {
-        lastPointerX = e.clientX;
-        lastPointerY = e.clientY;
-        revealPointer();
-      }
-    },
-    { passive: true },
-  );
-
-  // Keep `.tv-focused` in sync with native focus changes
   document.addEventListener('focusin', (e: FocusEvent) => {
     const target = e.target as HTMLElement | null;
     if (target && target.matches?.('[data-focusable]')) {
@@ -277,67 +520,21 @@ export function initSpatialNavigation(onBack: () => boolean): void {
     }
   });
 
-  // Capture-phase keydown handler so browser default scrolling/cursor never steals TV remote D-Pad keys!
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
       const active = document.activeElement as HTMLElement | null;
-      const isTextInput =
-        active &&
-        (active.tagName === 'TEXTAREA' ||
-          (active.tagName === 'INPUT' &&
-            !['button', 'submit', 'checkbox', 'radio', 'range'].includes(
-              (active as HTMLInputElement).type.toLowerCase(),
-            )));
-      const isRangeInput =
-        active &&
-        active.tagName === 'INPUT' &&
-        (active as HTMLInputElement).type.toLowerCase() === 'range';
-      const isSelect = active && active.tagName === 'SELECT';
+      const kind = classifyActiveElement(active);
 
-      const kc = e.keyCode;
-      // Back / Escape / LG webOS Back (461) / Tizen Return (10009) / Backspace outside text inputs
-      const isBackKey =
-        e.key === 'Escape' ||
-        e.key === 'BrowserBack' ||
-        e.key === 'GoBack' ||
-        kc === 461 ||
-        kc === 10009 ||
-        (e.key === 'Backspace' && !isTextInput);
-
-      if (isBackKey) {
-        if ((isTextInput || isSelect || isRangeInput) && active) {
-          active.blur();
-          e.preventDefault();
-          return;
-        }
-        // Do not close first-visit Profile Gate on Back
-        const gateOpen = Boolean(document.querySelector('#profile-gate:not(.hidden)'));
-        if (!gateOpen && onBack()) {
-          e.preventDefault();
-          e.stopPropagation();
-          focusFirstInActiveView();
-        } else if (!gateOpen && kc === 461 && palm?.platformBack) {
-          // On LG webOS with disableBackHistoryAPI, hand root Back back to webOS cleanly
-          e.preventDefault();
-          e.stopPropagation();
-          try {
-            palm.platformBack();
-          } catch {
-            // Ignore
-          }
-        }
+      if (isBackKeyEvent(e, kind.isTextInput)) {
+        handleBackKey(e, active, kind, onBack, palm);
         return;
       }
+      if (document.body.classList.contains('video-open')) return;
 
-      // Let full-screen video player handle its own remote keys (except when inside an overlay above it)
-      if (document.body.classList.contains('video-open')) {
-        return;
-      }
-
-      // Allow typing normally in text fields; ArrowDown exits the search bar cleanly onto page items!
-      if (isTextInput) {
-        if (normalizeDirection(e) === 'down' && active?.id === 'global-search') {
+      const dir = normalizeDirection(e);
+      if (kind.isTextInput) {
+        if (dir === 'down' && active?.id === 'global-search') {
           active.blur();
           e.preventDefault();
           enterDpadMode();
@@ -345,169 +542,14 @@ export function initSpatialNavigation(onBack: () => boolean): void {
         }
         return;
       }
+      if (kind.isRangeInput && (dir === 'left' || dir === 'right')) return;
 
-      const dir = normalizeDirection(e);
-
-      // Let range sliders adjust with Left/Right, while Up/Down moves cleanly to other controls!
-      if (isRangeInput && (dir === 'left' || dir === 'right')) {
+      if (e.key === 'Enter' || e.keyCode === 13) {
+        handleEnterKey(e, active, enterDpadMode);
         return;
       }
-
-      // OK / Enter activation on focused element (guarantees LG webOS / Tizen keyCode 13 triggers click reliably!)
-      if (e.key === 'Enter' || kc === 13) {
-        const targetEl =
-          active && active.matches?.('[data-focusable]')
-            ? active
-            : activeTvFocusedEl && isVisibleFocusable(activeTvFocusedEl)
-              ? activeTvFocusedEl
-              : null;
-        if (targetEl && targetEl.tagName !== 'SELECT' && targetEl.tagName !== 'INPUT') {
-          enterDpadMode();
-          e.preventDefault();
-          e.stopPropagation();
-          targetEl.click();
-        }
-        return;
-      }
-
-      if (!dir) return;
-
-      // For native <select> in TV mode, Up/Down should move focus unless the user opened it
-      e.preventDefault();
-      e.stopPropagation();
-      enterDpadMode();
-
-      const root = getActiveFocusRoot();
-      const focusables = getFocusableElements(root);
-      if (focusables.length === 0) return;
-
-      const current =
-        active && active.matches?.('[data-focusable]') && focusables.includes(active)
-          ? active
-          : activeTvFocusedEl && focusables.includes(activeTvFocusedEl)
-            ? activeTvFocusedEl
-            : null;
-
-      if (!current) {
-        const startEl =
-          root === document
-            ? focusables.find((el) => el.id === 'hero-play' || el.classList.contains('media-card')) ??
-              focusables[0]
-            : focusables[0];
-        setTvFocused(startEl, 'nearest');
-        return;
-      }
-
-      // 1. Netflix-style Horizontal Carousel Ribbon Navigation (smooth Left/Right card-to-card!)
-      const parentCarousel = current.closest('.carousel');
-      if (parentCarousel && (dir === 'left' || dir === 'right') && current.classList.contains('media-card')) {
-        const cards = Array.from(
-          parentCarousel.querySelectorAll<HTMLElement>('.media-card[data-focusable]'),
-        ).filter(isVisibleFocusable);
-        const idx = cards.indexOf(current);
-        if (idx >= 0) {
-          const nextIdx = dir === 'right' ? idx + 1 : idx - 1;
-          if (nextIdx >= 0 && nextIdx < cards.length) {
-            setTvFocused(cards[nextIdx], 'nearest');
-            return;
-          }
-          // At edges of carousel, stay put calmly instead of jumping erratically to another row
-          return;
-        }
-      }
-
-      // 2. Topbar horizontal navigation (seamless Left/Right stepping across the single-row topbar!)
-      const parentTopbar = current.closest('.topbar');
-      if (parentTopbar && (dir === 'left' || dir === 'right')) {
-        const topItems = Array.from(
-          parentTopbar.querySelectorAll<HTMLElement>('[data-focusable]'),
-        ).filter(isVisibleFocusable);
-        const idx = topItems.indexOf(current);
-        if (idx >= 0) {
-          const nextIdx = dir === 'right' ? idx + 1 : idx - 1;
-          if (nextIdx >= 0 && nextIdx < topItems.length) {
-            setTvFocused(topItems[nextIdx], 'nearest');
-            return;
-          }
-          return;
-        }
-      }
-
-      // 3. Geometric 2D Spatial Navigation across rows, shelves, grids, and modals
-      const curRect = current.getBoundingClientRect();
-      const cx = curRect.left + curRect.width / 2;
-      const cy = curRect.top + curRect.height / 2;
-
-      let best: HTMLElement | null = null;
-      let bestScore = Number.POSITIVE_INFINITY;
-
-      for (const el of focusables) {
-        if (el === current) continue;
-        // When stepping Up/Down between shelves, skip tiny corner `✕` buttons unless navigating inside the same card wrap
-        if (
-          (dir === 'up' || dir === 'down') &&
-          el.classList.contains('card-remove-btn') &&
-          el.closest('.card-action-wrap') !== current.closest('.card-action-wrap')
-        ) {
-          continue;
-        }
-
-        const r = el.getBoundingClientRect();
-        const ex = r.left + r.width / 2;
-        const ey = r.top + r.height / 2;
-        const dx = ex - cx;
-        const dy = ey - cy;
-
-        let primary = 0;
-        let secondary = 0;
-        if (dir === 'right') {
-          if (dx <= 8) continue;
-          primary = dx;
-          secondary = Math.abs(dy);
-        } else if (dir === 'left') {
-          if (dx >= -8) continue;
-          primary = -dx;
-          secondary = Math.abs(dy);
-        } else if (dir === 'down') {
-          if (dy <= 8) continue;
-          primary = dy;
-          secondary = Math.abs(dx);
-        } else {
-          if (dy >= -8) continue;
-          primary = -dy;
-          secondary = Math.abs(dx);
-        }
-
-        // Strongly reward horizontally/vertically overlapping targets (column alignment!)
-        const overlapBonus =
-          dir === 'up' || dir === 'down'
-            ? r.left < curRect.right && r.right > curRect.left
-              ? 0.55
-              : 1.0
-            : r.top < curRect.bottom && r.bottom > curRect.top
-              ? 0.55
-              : 1.0;
-
-        const score = (primary + secondary * 2.4) * overlapBonus;
-        if (score < bestScore) {
-          bestScore = score;
-          best = el;
-        }
-      }
-
-      if (best) {
-        const blockMode: ScrollLogicalPosition =
-          dir === 'up' || dir === 'down' ? 'center' : 'nearest';
-        setTvFocused(best, blockMode);
-      } else if (dir === 'up' && root === document) {
-        const topbar = document.querySelector<HTMLElement>('.topbar');
-        if (topbar) {
-          topbar.classList.remove('topbar-hidden');
-          const activeTab =
-            topbar.querySelector<HTMLElement>('.nav-tab.active[data-focusable]') ??
-            topbar.querySelector<HTMLElement>('[data-focusable]');
-          if (activeTab) setTvFocused(activeTab, 'nearest');
-        }
+      if (dir) {
+        handleSpatialDirection(e, active, dir, enterDpadMode);
       }
     },
     true,

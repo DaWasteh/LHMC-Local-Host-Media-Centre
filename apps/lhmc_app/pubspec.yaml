@@ -1,7 +1,7 @@
 name: lhmc_app
 description: LHMC – Local Host Media Centre (Universal Native App for Windows, macOS, Linux, Android, Android TV & iOS)
 publish_to: 'none'
-version: 0.0.5+5
+version: 0.0.6+6
 
 environment:
   sdk: ^3.5.0

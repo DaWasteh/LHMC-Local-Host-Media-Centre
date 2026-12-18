@@ -43,7 +43,7 @@ const PROFILE_ID_KEY = 'lhmc_profile_id';
 const ASK_PROFILE_KEY = 'lhmc_ask_profile_on_start';
 const PARENT_TOKEN_KEY = 'lhmc_parent_token';
 
-export function getParentToken(): string | null {
+function getParentToken(): string | null {
   try {
     return sessionStorage.getItem(PARENT_TOKEN_KEY);
   } catch {

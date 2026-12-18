@@ -5,7 +5,7 @@
 > Als installierte **`.ipk`-App** bekommt LHMC eine eigene Kachel im LG-Menü, läuft im Vollbild ohne Adressleiste und springt mit den Pfeiltasten (`◀ ▶ ▲ ▼`), `OK` und `Zurück` **direkt von Element zu Element ohne Mauszeiger** — genau wie Netflix.
 
 ## Paket erhalten oder selbst bauen
-- **Fertiger Download:** `com.lhmc.mediacentre_0.0.5_all.ipk` aus den [GitHub Releases](https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/releases)
+- **Fertiger Download:** `com.lhmc.mediacentre_0.0.6_all.ipk` aus den [GitHub Releases](https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/releases)
 - **Selbst bauen (ohne Abhängigkeiten, nur Node.js):**
   ```powershell
   node apps/lhmc_web/webos/build-ipk.mjs
@@ -22,7 +22,7 @@
 2. **Am PC (bequem per Oberfläche):**
    - Den kostenlosen **[webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases)** starten.
    - Auf **„Add Device“** klicken → TV-IP + Passphrase eingeben → verbinden.
-   - Auf **„Install“** klicken und `com.lhmc.mediacentre_0.0.5_all.ipk` auswählen → fertig!
+   - Auf **„Install“** klicken und `com.lhmc.mediacentre_0.0.6_all.ipk` auswählen → fertig!
 
 3. **Firewall & Server-Adresse:**
    - Auf dem Server-PC muss Port **8484 (TCP)** im privaten Netzwerk erlaubt sein (z. B. Windows PowerShell als Administrator):
@@ -51,7 +51,7 @@ npm install -g @webos-tools/cli
 
 3. **App bauen, installieren & starten** — Doppelklick auf **`Install-TV.bat`** in diesem Ordner (Windows) oder manuell:
    ```powershell
-   ares-install --device wohnzimmer dist\com.lhmc.mediacentre_0.0.5_all.ipk
+   ares-install --device wohnzimmer dist\com.lhmc.mediacentre_0.0.6_all.ipk
    ares-launch --device wohnzimmer com.lhmc.mediacentre
    ```
 

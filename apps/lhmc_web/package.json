@@ -1,11 +1,12 @@
 {
   "name": "lhmc-web",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:webos": "node webos/build-ipk.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

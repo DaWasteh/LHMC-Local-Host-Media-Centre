@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/releases"><img src="https://img.shields.io/badge/version-0.0.5-e50914?style=flat-square" alt="Version 0.0.5" /></a>
+  <a href="https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/releases"><img src="https://img.shields.io/badge/version-0.0.6-e50914?style=flat-square" alt="Version 0.0.6" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
   <a href="https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/actions/workflows/ci.yml"><img src="https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/actions/workflows/release.yml"><img src="https://img.shields.io/badge/releases-Win%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20%7C%20webOS-22c55e?style=flat-square" alt="Platforms" /></a>
@@ -47,8 +47,8 @@ Lade das passende Paket für dein System aus den **[GitHub Releases](https://git
 | **Windows 10/11 (x64)** | `LHMC-Windows-x64.zip` | Entpacken, `lhmc.example.toml` nach `lhmc.toml` kopieren & **`Start.bat`** starten |
 | **Linux (x64)** | `LHMC-Linux-x64.tar.gz` | Entpacken, `lhmc.toml` anlegen & `./start-lhmc.sh` oder `./lhmc-server` starten |
 | **macOS Apple Silicon (arm64)** | `LHMC-macOS-arm64.tar.gz` | Entpacken & `./lhmc-core --config lhmc.toml` (oder `./lhmc-server`) starten |
-| **Android / Android TV** | `LHMC-v0.0.5-android.apk` | Direkt installieren — findet deinen LHMC-Server per mDNS im WLAN automatisch |
-| **LG webOS Smart-TV** | `com.lhmc.mediacentre_0.0.5_all.ipk` | Per [webOS Dev Manager / CLI](apps/lhmc_web/webos/INSTALL_LG_TV.md) installieren |
+| **Android / Android TV** | `LHMC-v0.0.6-android.apk` | Direkt installieren — findet deinen LHMC-Server per mDNS im WLAN automatisch |
+| **LG webOS Smart-TV** | `com.lhmc.mediacentre_0.0.6_all.ipk` | Per [webOS Dev Manager / CLI](apps/lhmc_web/webos/INSTALL_LG_TV.md) installieren |
 
 > **Optional für Transcoding / HLS / Thumbnail-Extraktion:** Installiere [`ffmpeg` & `ffprobe`](https://ffmpeg.org/) im System-`PATH` (z. B. unter Windows via `winget install Gyan.FFmpeg` oder Ubuntu via `sudo apt install ffmpeg`).
 
