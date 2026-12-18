@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.LHMC" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#050507</item>
+        <item name="android:colorBackground">#050507</item>
+        <item name="android:statusBarColor">#050507</item>
+        <item name="android:navigationBarColor">#050507</item>
+    </style>
+</resources>

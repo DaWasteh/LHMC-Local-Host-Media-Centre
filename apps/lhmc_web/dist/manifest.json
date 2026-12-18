@@ -1,0 +1,24 @@
+{
+  "name": "LHMC – Local Host Media Centre",
+  "short_name": "LHMC",
+  "description": "100% lokales Heimnetz-Medienzentrum für Filme, Serien, Anime, Musik, Bücher, Hörbücher und Fotos.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050507",
+  "theme_color": "#050507",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

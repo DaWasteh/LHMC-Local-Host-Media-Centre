@@ -1,0 +1,21 @@
+[package]
+name = "lhmc-metadata"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+image.workspace = true
+lhmc-db = { path = "../lhmc-db" }
+lhmc-parser = { path = "../lhmc-parser" }
+lofty.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

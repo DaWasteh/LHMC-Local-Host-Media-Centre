@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LHMC</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #050507; color: #f5f6fa;
+      font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; cursor: none;
+    }
+    .box {
+      width: 760px; max-width: 90vw;
+      padding: 44px 48px; border-radius: 20px;
+      background: #0f121b; border: 1px solid rgba(255,255,255,0.12);
+      text-align: center; box-shadow: 0 24px 64px rgba(0,0,0,0.75);
+    }
+    .logo { width: 112px; height: 112px; border-radius: 22px; margin-bottom: 18px; }
+    h1 { font-size: 2.2rem; font-weight: 850; margin-bottom: 10px; }
+    .sub { font-size: 1.15rem; color: #a5adbe; margin-bottom: 24px; line-height: 1.5; }
+    .status { font-size: 1.05rem; color: #93c5fd; margin-bottom: 22px; min-height: 28px; }
+    .err { color: #fca5a5; }
+    .row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+    .btn {
+      height: 54px; padding: 0 28px; border-radius: 12px;
+      border: 2px solid rgba(255,255,255,0.2);
+      background: #1a1f2e; color: #ffffff;
+      font-size: 1.15rem; font-weight: 750;
+    }
+    .btn.primary { background: #e50914; border-color: #e50914; }
+    .btn:focus {
+      outline: 4px solid #ffffff; outline-offset: 4px;
+      box-shadow: 0 0 0 8px rgba(229,9,20,0.5);
+    }
+    .input {
+      width: 100%; max-width: 520px; height: 54px; padding: 0 18px;
+      border-radius: 12px; border: 2px solid rgba(255,255,255,0.25);
+      background: #080a10; color: #ffffff; font-size: 1.2rem; text-align: center;
+    }
+    .input:focus { outline: 4px solid #ffffff; outline-offset: 3px; }
+    .hidden { display: none !important; }
+    .hint { margin-top: 26px; font-size: 0.92rem; color: #7b8499; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <img class="logo" src="icon-130.png" alt="LHMC" />
+    <h1>LHMC Media Centre</h1>
+    <div id="sub" class="sub">Verbinde mit lokalem Heimserver...</div>
+    <div id="status" class="status"></div>
+
+    <div id="cfg-wrap" class="hidden">
+      <input id="url-inp" class="input" type="text" value="" />
+      <div class="row">
+        <button id="btn-save" class="btn primary" tabindex="0">Verbinden &amp; Speichern</button>
+        <button id="btn-cancel" class="btn" tabindex="0">Abbrechen</button>
+      </div>
+    </div>
+
+    <div id="retry-wrap" class="row hidden">
+      <button id="btn-retry" class="btn primary" tabindex="0">↻ Erneut verbinden</button>
+      <button id="btn-edit" class="btn" tabindex="0">⚙ Server-Adresse ändern</button>
+    </div>
+
+    <div class="hint">Steuerung per Pfeiltasten (◀ ▶ ▲ ▼) &amp; OK · Kein Mauszeiger nötig</div>
+  </div>
+
+  <script>
+    (function () {
+      var KEY = 'lhmc_webos_server_url';
+      var DEFAULT_URL = 'http://192.168.1.100:8484';
+      var subEl = document.getElementById('sub');
+      var statusEl = document.getElementById('status');
+      var retryWrap = document.getElementById('retry-wrap');
+      var cfgWrap = document.getElementById('cfg-wrap');
+      var urlInp = document.getElementById('url-inp');
+      var btnRetry = document.getElementById('btn-retry');
+      var btnEdit = document.getElementById('btn-edit');
+      var btnSave = document.getElementById('btn-save');
+      var btnCancel = document.getElementById('btn-cancel');
+
+      function normalizeUrl(raw) {
+        var s = (raw || '').trim().replace(/\/+$/, '');
+        if (!s) return DEFAULT_URL;
+        if (s.indexOf('http://') !== 0 && s.indexOf('https://') !== 0) {
+          s = 'http://' + s;
+        }
+        return s;
+      }
+
+      function getServerUrl() {
+        try { return normalizeUrl(localStorage.getItem(KEY) || DEFAULT_URL); }
+        catch (e) { return DEFAULT_URL; }
+      }
+
+      function setServerUrl(u) {
+        try { localStorage.setItem(KEY, normalizeUrl(u)); } catch (e) {}
+      }
+
+      function connect() {
+        attempt = 0;
+        tryConnect();
+      }
+
+      var attempt = 0;
+      var MAX_ATTEMPTS = 4;
+
+      function tryConnect() {
+        var base = getServerUrl();
+        attempt += 1;
+        cfgWrap.classList.add('hidden');
+        retryWrap.classList.add('hidden');
+        statusEl.className = 'status';
+        subEl.textContent = 'Verbinde mit ' + base + ' ...';
+        statusEl.textContent = attempt > 1
+          ? 'Server antwortet noch nicht - neuer Versuch ' + attempt + ' von ' + MAX_ATTEMPTS + '...'
+          : 'Prüfe Server-Verbindung...';
+
+        var done = false;
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', base + '/api/v1/health?_=' + Date.now(), true);
+        xhr.timeout = 8000;
+        xhr.onload = function () {
+          if (done) return;
+          if (xhr.status >= 200 && xhr.status < 300) {
+            done = true;
+            statusEl.textContent = 'Verbunden! Öffne LHMC...';
+            window.location.replace(base + '/?tv=1');
+          } else {
+            onFail('Server antwortet mit HTTP ' + xhr.status);
+          }
+        };
+        xhr.onerror = function () { onFail('Heimserver (' + base + ') nicht erreichbar.'); };
+        xhr.ontimeout = function () { onFail('Zeitüberschreitung bei ' + base + '.'); };
+        try { xhr.send(); } catch (e) { onFail('Verbindungsfehler.'); }
+
+        function onFail(msg) {
+          if (done) return;
+          done = true;
+          if (attempt < MAX_ATTEMPTS) {
+            setTimeout(tryConnect, 2500);
+            return;
+          }
+          subEl.textContent = 'Bitte prüfe, ob LHMC am PC läuft (Start.bat) und die Windows-Firewall Port 8484 erlaubt.';
+          statusEl.className = 'status err';
+          statusEl.textContent = msg;
+          retryWrap.classList.remove('hidden');
+          setTimeout(function () { btnRetry.focus(); }, 50);
+        }
+      }
+
+      btnRetry.onclick = connect;
+      btnEdit.onclick = function () {
+        retryWrap.classList.add('hidden');
+        cfgWrap.classList.remove('hidden');
+        urlInp.value = getServerUrl();
+        setTimeout(function () { urlInp.focus(); }, 50);
+      };
+      btnSave.onclick = function () {
+        setServerUrl(urlInp.value);
+        connect();
+      };
+      btnCancel.onclick = function () {
+        cfgWrap.classList.add('hidden');
+        retryWrap.classList.remove('hidden');
+        setTimeout(function () { btnRetry.focus(); }, 50);
+      };
+
+      // Simple D-Pad navigation on launcher screen (supports webOS 4.5 keyCodes 37..40)
+      window.addEventListener('keydown', function (e) {
+        var kc = e.keyCode;
+        if (kc === 37 || kc === 39 || kc === 38 || kc === 40) {
+          if (document.activeElement === urlInp && (kc === 37 || kc === 39)) return;
+          var btns = [];
+          if (!retryWrap.classList.contains('hidden')) btns = [btnRetry, btnEdit];
+          else if (!cfgWrap.classList.contains('hidden')) btns = [urlInp, btnSave, btnCancel];
+          if (btns.length === 0) return;
+          e.preventDefault();
+          var idx = btns.indexOf(document.activeElement);
+          if (idx < 0) idx = 0;
+          else if (kc === 39 || kc === 40) idx = (idx + 1) % btns.length;
+          else idx = (idx - 1 + btns.length) % btns.length;
+          btns[idx].focus();
+        }
+      }, true);
+
+      // Ensure LG webOS always brings the app to the foreground on relaunch or cold start
+      try {
+        if (window.PalmSystem && typeof window.PalmSystem.stageReady === 'function') {
+          window.PalmSystem.stageReady();
+        }
+      } catch (e) {}
+      document.addEventListener('webOSRelaunch', function () {
+        try {
+          if (window.PalmSystem && typeof window.PalmSystem.activate === 'function') {
+            window.PalmSystem.activate();
+          }
+        } catch (e) {}
+        connect();
+      });
+
+      connect();
+    })();
+  </script>
+</body>
+</html>

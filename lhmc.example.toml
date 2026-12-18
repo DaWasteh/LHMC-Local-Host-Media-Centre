@@ -1,0 +1,44 @@
+# LHMC Media-Core Beispielkonfiguration
+# Kopiere diese Datei nach `lhmc.toml` oder nutze CLI-Flags / Umgebungsvariablen (LHMC_*).
+
+[server]
+# Name des Servers, wie er in mDNS und den Clients (TV, Mobile, Desktop) erscheint
+name = "LHMC Heimserver"
+# Auf allen Netzwerkschnittstellen lauschen, damit LAN-Geräte (TV, Smartphone) verbinden können
+host = "0.0.0.0"
+port = 8484
+
+[database]
+# Pfad zur zentralen SQLite-Datenbank (WAL-Modus wird automatisch aktiviert)
+path = "./data/lhmc.db"
+
+[discovery]
+# Lokale Auto-Discovery im Heimnetz via mDNS / DNS-SD (_lhmc._tcp.local.)
+mdns_enabled = true
+
+[scanner]
+# Automatischer Scan beim Serverstart
+scan_on_startup = true
+# Echtzeit-Dateisystemüberwachung (erkennt neue Filme/Episoden automatisch)
+watch_enabled = true
+# Optionale ffprobe-Analyse für Codecs, Dauer, HDR, Ton- und Untertitelspuren
+ffprobe_enabled = false
+
+# Beispiel-Speicherquellen (lokale Laufwerke, externe USB-Platten, SMB/UNC-Shares, NFS)
+# [[sources]]
+# name = "Filme NAS"
+# root_path = "\\\\NAS\\Media\\Movies"
+# source_kind = "smb_unc"
+# library_type = "movie"
+#
+# [[sources]]
+# name = "Anime USB 8TB"
+# root_path = "E:\\Anime"
+# source_kind = "removable_usb"
+# library_type = "anime"
+#
+# [[sources]]
+# name = "Serien Lokal"
+# root_path = "D:\\Serien"
+# source_kind = "local_disk"
+# library_type = "series"

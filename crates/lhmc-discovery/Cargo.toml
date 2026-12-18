@@ -1,0 +1,12 @@
+[package]
+name = "lhmc-discovery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+local-ip-address.workspace = true
+mdns-sd.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

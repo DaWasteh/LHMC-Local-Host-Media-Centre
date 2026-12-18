@@ -1,0 +1,26 @@
+name: lhmc_app
+description: LHMC – Local Host Media Centre (Universal Native App for Windows, macOS, Linux, Android, Android TV & iOS)
+publish_to: 'none'
+version: 0.0.5+5
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  shared_preferences: ^2.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo-mark.png

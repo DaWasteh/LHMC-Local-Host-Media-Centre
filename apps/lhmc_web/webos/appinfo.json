@@ -1,0 +1,18 @@
+{
+  "id": "com.lhmc.mediacentre",
+  "version": "0.0.5",
+  "vendor": "LHMC",
+  "type": "web",
+  "main": "index.html",
+  "title": "LHMC",
+  "appDescription": "LHMC - Local Host Media Centre (100% lokales Heimkino)",
+  "iconColor": "#050507",
+  "bgColor": "#050507",
+  "icon": "icon-80.png",
+  "largeIcon": "icon-130.png",
+  "uiRevision": 2,
+  "transparent": false,
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "requiredACG": []
+}

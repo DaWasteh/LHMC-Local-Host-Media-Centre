@@ -1,0 +1,1907 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>LHMC Server</title>
+<style>
+  :root, [data-theme="dark"] {
+    --bg: #07090e;
+    --bg-sidebar: #0b0e16;
+    --bg-card: #111623;
+    --bg-card-2: #171d2d;
+    --bg-input: #090c14;
+    --bg-hover: rgba(255, 255, 255, 0.055);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.19);
+    --text: #f3f5fa;
+    --text-2: #b8c1d4;
+    --text-muted: #8490a8;
+    --accent: #e50914;
+    --accent-hover: #ff222e;
+    --accent-soft: rgba(229, 9, 20, 0.15);
+    --accent-fg: #ff8a90;
+    --ok: #22c55e;
+    --ok-bg: rgba(34, 197, 94, 0.14);
+    --ok-fg: #86efac;
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.16);
+    --warn-fg: #fcd34d;
+    --err: #ef4444;
+    --err-bg: rgba(239, 68, 68, 0.17);
+    --err-fg: #fca5a5;
+    --info: #38bdf8;
+    --info-bg: rgba(56, 189, 248, 0.14);
+    --info-fg: #7dd3fc;
+    --shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    --log-row-hover: rgba(255, 255, 255, 0.04);
+  }
+
+  [data-theme="light"] {
+    --bg: #f3f5fa;
+    --bg-sidebar: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-2: #eef2f9;
+    --bg-input: #ffffff;
+    --bg-hover: rgba(15, 23, 42, 0.05);
+    --border: rgba(15, 23, 42, 0.10);
+    --border-strong: rgba(15, 23, 42, 0.22);
+    --text: #0f172a;
+    --text-2: #334155;
+    --text-muted: #64748b;
+    --accent: #d90913;
+    --accent-hover: #b80710;
+    --accent-soft: rgba(217, 9, 19, 0.10);
+    --accent-fg: #b91c1c;
+    --ok: #16a34a;
+    --ok-bg: #dcfce7;
+    --ok-fg: #166534;
+    --warn: #d97706;
+    --warn-bg: #fef3c7;
+    --warn-fg: #92400e;
+    --err: #dc2626;
+    --err-bg: #fee2e2;
+    --err-fg: #991b1b;
+    --info: #0284c7;
+    --info-bg: #e0f2fe;
+    --info-fg: #075985;
+    --shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+    --log-row-hover: rgba(15, 23, 42, 0.035);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    display: flex;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    width: 234px;
+    flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px;
+    gap: 14px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 6px;
+  }
+
+  .brand img {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .brand-text h1 {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    line-height: 1.15;
+  }
+
+  .brand-text span {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  .status-pill-card {
+    background: var(--bg-card-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .status-pill-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 12.5px;
+  }
+
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-muted);
+  }
+  .dot.running { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
+  .dot.busy { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-bg); }
+  .dot.error { background: var(--err); box-shadow: 0 0 0 3px var(--err-bg); }
+  .dot.stopped { background: var(--text-muted); }
+
+  .status-sub {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+
+  .nav-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.14s, color 0.14s, border-color 0.14s;
+  }
+
+  .nav-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .nav-btn.active {
+    background: var(--accent-soft);
+    color: var(--text);
+    border-color: rgba(229, 9, 20, 0.35);
+    font-weight: 700;
+  }
+
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .nav-ico {
+    width: 16px;
+    text-align: center;
+    font-size: 14px;
+    opacity: 0.9;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    background: var(--bg-card-2);
+    color: var(--text-2);
+    border: 1px solid var(--border);
+  }
+  .badge.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: transparent; }
+  .badge.warn { background: var(--warn-bg); color: var(--warn-fg); border-color: transparent; }
+  .badge.err { background: var(--err-bg); color: var(--err-fg); border-color: transparent; }
+  .badge.info { background: var(--info-bg); color: var(--info-fg); border-color: transparent; }
+
+  .sidebar-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 33px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card-2);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: var(--text-muted);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+  .btn.full { width: 100%; justify-content: flex-start; padding: 0 11px; }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .btn.primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+  .btn.danger {
+    background: var(--err-bg);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: var(--err-fg);
+  }
+  .btn.danger:hover:not(:disabled) {
+    background: var(--err);
+    border-color: var(--err);
+    color: #ffffff;
+  }
+  .btn.active-toggle {
+    background: var(--info-bg);
+    border-color: rgba(56, 189, 248, 0.4);
+    color: var(--info-fg);
+  }
+
+  /* Main Area */
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .topbar {
+    height: 58px;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-sidebar);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .topbar-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .topbar-title h2 {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 20px 22px;
+  }
+  .content.logs-mode {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 14px;
+  }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .tab-panel.logs-panel.active {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    gap: 10px;
+  }
+
+  /* Cards & Grids */
+  .alert-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--err-bg);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: var(--err-fg);
+    margin-bottom: 14px;
+  }
+  .alert-banner strong { display: block; font-size: 13px; margin-bottom: 2px; }
+  .alert-banner span { font-size: 12px; }
+
+  .scan-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--warn-bg);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: var(--warn-fg);
+    margin-bottom: 14px;
+  }
+  .progress-track {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(128, 128, 128, 0.25);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--warn);
+    transition: width 0.25s ease;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 1020px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow);
+  }
+  .kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kpi-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .kpi-label > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kpi-value {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .kpi-sub {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 2px;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1.14fr) minmax(0, 0.86fr);
+    gap: 14px;
+  }
+  .two-col > .card {
+    min-width: 0;
+  }
+  @media (max-width: 980px) {
+    .two-col { grid-template-columns: 1fr; }
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .card-subtitle {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .pairing-body {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .url-list {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .url-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--bg-card-2);
+    border: 1px solid var(--border);
+  }
+  .url-meta {
+    min-width: 0;
+  }
+  .url-tag {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+  .url-val {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .url-actions {
+    display: flex;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .qr-box {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .qr-frame {
+    width: 102px;
+    height: 102px;
+    padding: 6px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .qr-frame svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .qr-caption {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
+  }
+
+  .compat-note {
+    margin-top: 12px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    table-layout: fixed;
+  }
+  th {
+    text-align: left;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    font-weight: 700;
+    padding: 6px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 7px 6px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
+    vertical-align: middle;
+  }
+  tr:last-child td { border-bottom: none; }
+  .mono { font-family: 'Cascadia Mono', 'Consolas', monospace; font-size: 11.5px; }
+  .path-cell {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .empty-state {
+    padding: 20px 12px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12.5px;
+  }
+
+  /* Logs */
+  .log-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+  }
+  .filter-pills {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .pill-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card-2);
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .pill-btn:hover { border-color: var(--text-muted); color: var(--text); }
+  .pill-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  .log-tools-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .search-input {
+    height: 29px;
+    width: 210px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-input);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12.5px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--info); }
+
+  .log-viewport {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    padding: 8px 0;
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 12px;
+    user-select: text;
+  }
+  .log-row {
+    display: grid;
+    grid-template-columns: 88px 62px 150px 1fr;
+    gap: 8px;
+    padding: 3.5px 12px;
+    align-items: baseline;
+    border-bottom: 1px solid transparent;
+  }
+  .log-row:hover { background: var(--log-row-hover); }
+  .log-time { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+  .log-lvl {
+    display: inline-block;
+    text-align: center;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 800;
+  }
+  .lvl-ERROR { background: var(--err-bg); color: var(--err-fg); }
+  .lvl-WARN { background: var(--warn-bg); color: var(--warn-fg); }
+  .lvl-INFO { background: var(--info-bg); color: var(--info-fg); }
+  .lvl-DEBUG, .lvl-TRACE { background: var(--bg-card-2); color: var(--text-muted); }
+  .log-target {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .log-msg { color: var(--text); word-break: break-word; white-space: pre-wrap; }
+  .log-row.is-error .log-msg { color: var(--err-fg); }
+  .log-row.is-warn .log-msg { color: var(--warn-fg); }
+
+  /* Sources & Diagnostics */
+  .stack { display: flex; flex-direction: column; gap: 14px; }
+  .source-list { display: flex; flex-direction: column; gap: 9px; }
+  .source-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 13px;
+    border-radius: 10px;
+    background: var(--bg-card-2);
+    border: 1px solid var(--border);
+  }
+  .source-main { min-width: 0; flex: 1; }
+  .source-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 3px;
+  }
+  .source-name { font-weight: 700; font-size: 13.5px; color: var(--text); }
+  .source-path {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 12px;
+    color: var(--text-2);
+    word-break: break-all;
+  }
+  .source-err {
+    margin-top: 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--err-bg);
+    color: var(--err-fg);
+    font-size: 12px;
+  }
+  .source-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  .diag-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 900px) {
+    .diag-grid { grid-template-columns: 1fr; }
+  }
+  .diag-item {
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--bg-card-2);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .diag-text { min-width: 0; flex: 1; }
+  .diag-k { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+  .diag-v {
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 12px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Settings */
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .setting-row:last-child { border-bottom: none; padding-bottom: 4px; }
+  .setting-row:first-child { padding-top: 4px; }
+  .setting-info h3 { font-size: 13.5px; font-weight: 700; color: var(--text); margin-bottom: 2px; }
+  .setting-info p { font-size: 12px; color: var(--text-muted); }
+
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: var(--border-strong);
+    cursor: pointer;
+    transition: background 0.18s;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: 3px;
+    top: 3px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.18s;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  .switch input:checked + .slider { background: var(--ok); }
+  .switch input:checked + .slider::before { transform: translateX(20px); }
+
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--bg-card-2);
+    border: 1px solid var(--border);
+    gap: 3px;
+  }
+  .seg-btn {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .seg-btn.active {
+    background: var(--bg-card);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+
+  /* Modal & Toast */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.62);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 430px;
+    max-width: 92vw;
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+  .modal h3 { font-size: 16px; font-weight: 800; margin-bottom: 8px; }
+  .modal p { font-size: 13px; color: var(--text-2); margin-bottom: 18px; line-height: 1.5; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+
+  .toast-wrap {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 120;
+    pointer-events: none;
+  }
+  .toast {
+    padding: 10px 14px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--bg-card);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow);
+  }
+  .toast.ok { border-color: var(--ok); }
+  .toast.warn { border-color: var(--warn); }
+  .toast.error { border-color: var(--err); color: var(--err-fg); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="/logo-mark.png" alt="LHMC" />
+      <div class="brand-text">
+        <h1>LHMC Server</h1>
+        <span id="sideVersion">v0.0.4 · Kontrollzentrum</span>
+      </div>
+    </div>
+
+    <div class="status-pill-card">
+      <div class="status-pill-row">
+        <span id="sideDot" class="dot busy"></span>
+        <span id="sideStatusText">Startet...</span>
+      </div>
+      <div id="sideUptime" class="status-sub">Initialisiere Server...</div>
+    </div>
+
+    <nav class="nav" aria-label="Server-Navigation">
+      <button class="nav-btn active" data-tab="overview">
+        <span class="nav-left"><span class="nav-ico">◈</span><span>Übersicht</span></span>
+      </button>
+      <button class="nav-btn" data-tab="logs">
+        <span class="nav-left"><span class="nav-ico">≡</span><span>Live-Log</span></span>
+        <span id="navLogBadge" class="badge" style="display:none">0</span>
+      </button>
+      <button class="nav-btn" data-tab="diagnostics">
+        <span class="nav-left"><span class="nav-ico">⚙</span><span>Quellen &amp; Diagnose</span></span>
+      </button>
+      <button class="nav-btn" data-tab="settings">
+        <span class="nav-left"><span class="nav-ico">✦</span><span>Einstellungen</span></span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button id="btnSideOpenWeb" class="btn full">↗ Web-App im Browser</button>
+      <button id="btnSideHideTray" class="btn full">▾ In Tray minimieren</button>
+      <button id="btnSideQuit" class="btn full danger">⏻ Server beenden</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h2 id="topHeading">Übersicht</h2>
+        <span id="topStatusBadge" class="badge warn">Startet</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnStartStop" class="btn primary sm">Stoppen</button>
+        <button id="btnRestart" class="btn sm">Neu starten</button>
+        <button id="btnScanAll" class="btn sm">Scannen</button>
+        <button id="btnThemeToggle" class="btn sm" title="Hell / Dunkel wechseln">◐ Thema</button>
+      </div>
+    </header>
+
+    <section id="contentArea" class="content">
+      <!-- TAB 1: ÜBERSICHT -->
+      <div id="tab-overview" class="tab-panel active">
+        <div id="errorBanner" class="alert-banner" style="display:none">
+          <div>
+            <strong id="errorBannerTitle">Problem erkannt</strong>
+            <span id="errorBannerMsg"></span>
+          </div>
+          <div style="display:flex;gap:8px;flex-shrink:0">
+            <button id="btnBannerLogs" class="btn sm">Live-Log prüfen</button>
+            <button id="btnBannerRestart" class="btn sm primary">Neu starten</button>
+          </div>
+        </div>
+
+        <div id="scanBanner" class="scan-banner" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <strong id="scanBannerText">Bibliothek wird gescannt...</strong>
+            <span id="scanBannerPct" class="mono"></span>
+          </div>
+          <div class="progress-track"><div id="scanBannerBar" class="progress-fill" style="width:0%"></div></div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-label"><span>Server-Status</span><span id="kpiPortBadge" class="badge">:8484</span></div>
+            <div id="kpiStatusVal" class="kpi-value">Startet...</div>
+            <div id="kpiStatusSub" class="kpi-sub">mDNS &amp; LAN-Erkennung</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label"><span>Mediathek</span><span id="kpiSizeBadge" class="badge">–</span></div>
+            <div id="kpiItemsVal" class="kpi-value">–</div>
+            <div id="kpiFilesSub" class="kpi-sub">Lade Statistiken...</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label"><span>Hardware</span><span id="kpiHlsBadge" class="badge">0 HLS</span></div>
+            <div id="kpiHwVal" class="kpi-value">–</div>
+            <div id="kpiHwSub" class="kpi-sub">FFmpeg / GPU-Prüfung</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label"><span>Quellen</span><span id="kpiWatchBadge" class="badge">Watcher</span></div>
+            <div id="kpiSrcVal" class="kpi-value">–</div>
+            <div id="kpiSrcSub" class="kpi-sub">Laufwerke &amp; NAS</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Verbindung &amp; Geräte-Pairing</div>
+                <div class="card-subtitle">Adressen für PC, Smart-TVs, Smartphones &amp; Tablets</div>
+              </div>
+              <span id="mdnsBadge" class="badge info">mDNS</span>
+            </div>
+            <div class="pairing-body">
+              <div id="urlList" class="url-list"></div>
+              <div class="qr-box">
+                <div id="qrFrame" class="qr-frame">
+                  <span style="color:#64748b;font-size:11px">Wartet...</span>
+                </div>
+                <div class="qr-caption">QR mit Handy scannen</div>
+              </div>
+            </div>
+            <div class="compat-note">
+              ✓ Alle TVs, Handys &amp; Tablets bleiben unverändert verbunden (Port, API &amp; Datenbank sind 100 % kompatibel).
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Verbundene Geräte &amp; HTTP-Status</div>
+                <div id="httpStatsSub" class="card-subtitle">0 Anfragen · 0 aktiv</div>
+              </div>
+              <span id="httpErrBadge" class="badge ok">0 Fehler</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:29%">Gerät / IP</th>
+                    <th style="width:33%">Letzter Pfad</th>
+                    <th style="width:16%">Status</th>
+                    <th style="width:22%">Aktivität</th>
+                  </tr>
+                </thead>
+                <tbody id="clientsBody">
+                  <tr><td colspan="4" class="empty-state">Noch keine Client-Anfragen seit Start.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: LIVE-LOG -->
+      <div id="tab-logs" class="tab-panel logs-panel">
+        <div class="log-toolbar">
+          <div class="filter-pills">
+            <button class="pill-btn active" data-lvl="all">Alle (<span id="cntAll">0</span>)</button>
+            <button class="pill-btn" data-lvl="ERROR">ERROR (<span id="cntErr">0</span>)</button>
+            <button class="pill-btn" data-lvl="WARN">WARN (<span id="cntWarn">0</span>)</button>
+            <button class="pill-btn" data-lvl="INFO">INFO</button>
+            <button class="pill-btn" data-lvl="DEBUG">DEBUG</button>
+          </div>
+          <div class="log-tools-right">
+            <input id="logSearch" class="search-input" type="search" placeholder="Log filtern (Text / Modul)..." />
+            <button id="btnAutoScroll" class="btn sm active-toggle">↓ Auto-Scroll</button>
+            <button id="btnLogPause" class="btn sm">⏸ Pausieren</button>
+            <button id="btnCopyLogs" class="btn sm">Kopieren</button>
+            <button id="btnOpenLogFile" class="btn sm">Log-Datei</button>
+            <button id="btnClearLogs" class="btn sm">Leeren</button>
+          </div>
+        </div>
+        <div id="logViewport" class="log-viewport">
+          <div class="empty-state">Warte auf Server-Logs...</div>
+        </div>
+      </div>
+
+      <!-- TAB 3: QUELLEN & DIAGNOSE -->
+      <div id="tab-diagnostics" class="tab-panel">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Speicherquellen &amp; Laufwerke</div>
+                <div class="card-subtitle">Status aller konfigurierten Medien-Ordner und Festplatten</div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button id="btnDiagScanAll" class="btn sm primary">Alle Quellen scannen</button>
+                <button id="btnDiagReparse" class="btn sm">Bibliothek neu parsen</button>
+              </div>
+            </div>
+            <div id="sourcesList" class="source-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Aktive HLS-Transcoding-Sessions</div>
+                <div class="card-subtitle">Laufende FFmpeg-Remux- oder Hardware-Transcoding-Streams</div>
+              </div>
+              <span id="hlsCountBadge" class="badge">0 aktiv</span>
+            </div>
+            <div id="hlsList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">System- &amp; Konfigurations-Diagnose</div>
+                <div class="card-subtitle">Pfade, Encoder und Laufzeit-Parameter zur Fehleranalyse</div>
+              </div>
+            </div>
+            <div id="diagGrid" class="diag-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: EINSTELLUNGEN -->
+      <div id="tab-settings" class="tab-panel">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Server-App &amp; Windows-Integration</div>
+                <div class="card-subtitle">Verhalten der Server-App auf diesem PC</div>
+              </div>
+              <span id="autostartBadge" class="badge">Prüfe...</span>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <h3>Mit Windows starten (Autostart)</h3>
+                <p>Startet den LHMC Server automatisch nach der Windows-Anmeldung minimiert im System-Tray (ohne Terminal-Fenster).</p>
+                <p id="autostartCmdPreview" class="mono" style="margin-top:4px;font-size:11px"></p>
+              </div>
+              <label class="switch">
+                <input id="chkAutostart" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <h3>Beim Schließen (✕) im System-Tray weiterlaufen</h3>
+                <p>Schützt davor, den Server versehentlich zu beenden, wenn das Fenster geschlossen wird. Links-/Doppelklick aufs Tray-Logo öffnet es wieder.</p>
+              </div>
+              <label class="switch">
+                <input id="chkMinToTray" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <h3>Immer minimiert im System-Tray starten</h3>
+                <p>Auch beim manuellen Start über Start.bat direkt leise ins Tray-Symbol starten.</p>
+              </div>
+              <label class="switch">
+                <input id="chkStartMin" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <h3>Erscheinungsbild</h3>
+                <p>Design der LHMC Server-App wählen (OLED Dunkel oder Hell).</p>
+              </div>
+              <div class="segmented">
+                <button id="segDark" class="seg-btn active" data-theme-choice="dark">OLED Dunkel</button>
+                <button id="segLight" class="seg-btn" data-theme-choice="light">Hell</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Dateien &amp; Schnellzugriff</div>
+                <div class="card-subtitle">Konfiguration und Logs direkt im Windows-Explorer öffnen</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button id="btnOpenConfig" class="btn">Konfiguration öffnen (.toml)</button>
+              <button id="btnOpenData" class="btn">Datenordner öffnen (./data)</button>
+              <button id="btnOpenLogsDir" class="btn">Log-Ordner öffnen</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Quit Modal -->
+<div id="quitModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal">
+    <h3>LHMC Server komplett beenden?</h3>
+    <p>Wenn du den Server beendest, sind Filme, Serien, Musik und Bücher auf deinen Smart-TVs, Handys und Tablets nicht mehr erreichbar. Möchtest du das Fenster stattdessen nur ins System-Tray minimieren?</p>
+    <div class="modal-actions">
+      <button id="btnQuitCancel" class="btn">Abbrechen</button>
+      <button id="btnQuitHide" class="btn primary">In Tray minimieren</button>
+      <button id="btnQuitConfirm" class="btn danger">Komplett beenden</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastWrap" class="toast-wrap"></div>
+
+<script>
+(function() {
+  const TAB_TITLES = {
+    overview: 'Übersicht',
+    logs: 'Live-Log',
+    diagnostics: 'Quellen & Diagnose',
+    settings: 'Einstellungen',
+  };
+
+  let activeTab = 'overview';
+  let snap = null;
+  let allLogs = [];
+  let logFilterLevel = 'all';
+  let logSearchText = '';
+  let autoScroll = true;
+  let logPaused = false;
+  let lastKeys = {};
+
+  function post(payload) {
+    if (window.ipc && window.ipc.postMessage) {
+      window.ipc.postMessage(JSON.stringify(payload));
+    }
+  }
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtBytes(bytes) {
+    const b = Number(bytes || 0);
+    if (b < 1024) return b + ' B';
+    const units = ['KiB', 'MiB', 'GiB', 'TiB'];
+    let v = b / 1024;
+    let idx = 0;
+    while (v >= 1024 && idx < units.length - 1) { v /= 1024; idx++; }
+    return v.toFixed(v >= 100 ? 0 : 1) + ' ' + units[idx];
+  }
+
+  function fmtNum(n) {
+    return Number(n || 0).toLocaleString('de-DE');
+  }
+
+  function fmtUptime(sec) {
+    const s = Math.max(0, Number(sec || 0));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${m}m ${r}s`;
+    if (m > 0) return `${m}m ${r}s`;
+    return `${r}s`;
+  }
+
+  function fmtAgo(ms) {
+    if (!ms) return '–';
+    const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diff < 10) return 'gerade eben';
+    if (diff < 60) return `vor ${diff}s`;
+    if (diff < 3600) return `vor ${Math.floor(diff / 60)}m`;
+    return `vor ${Math.floor(diff / 3600)}h`;
+  }
+
+  function fmtUnixSec(sec) {
+    if (!sec) return 'Noch nie';
+    const d = new Date(sec * 1000);
+    return d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  function renderIfChanged(slot, signature, renderFn) {
+    if (lastKeys[slot] === signature) return;
+    lastKeys[slot] = signature;
+    renderFn();
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('.nav-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    });
+    document.querySelectorAll('.tab-panel').forEach(p => {
+      p.classList.toggle('active', p.id === 'tab-' + tab);
+    });
+    document.getElementById('contentArea').classList.toggle('logs-mode', tab === 'logs');
+    document.getElementById('topHeading').textContent = TAB_TITLES[tab] || 'Übersicht';
+    if (tab === 'logs' && autoScroll && !logPaused) {
+      const vp = document.getElementById('logViewport');
+      vp.scrollTop = vp.scrollHeight;
+    }
+  }
+
+  function showToast(kind, message) {
+    const wrap = document.getElementById('toastWrap');
+    const el = document.createElement('div');
+    el.className = 'toast ' + (kind || 'info');
+    el.textContent = message;
+    wrap.appendChild(el);
+    setTimeout(() => { el.remove(); }, 3400);
+  }
+
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+    document.getElementById('segDark').classList.toggle('active', t === 'dark');
+    document.getElementById('segLight').classList.toggle('active', t === 'light');
+  }
+
+  function renderSnapshot(s) {
+    snap = s;
+    applyTheme(s.prefs && s.prefs.theme);
+
+    const stateMap = {
+      running: { label: 'Läuft', dot: 'running', badge: 'ok' },
+      starting: { label: 'Startet...', dot: 'busy', badge: 'warn' },
+      stopping: { label: 'Stoppt...', dot: 'busy', badge: 'warn' },
+      stopped: { label: 'Gestoppt', dot: 'stopped', badge: '' },
+      error: { label: 'Fehler', dot: 'error', badge: 'err' },
+    };
+    const st = stateMap[s.server_state] || stateMap.stopped;
+    const isRunning = s.server_state === 'running';
+    const isBusy = s.server_state === 'starting' || s.server_state === 'stopping';
+
+    document.getElementById('sideVersion').textContent = `v${s.version} · Kontrollzentrum`;
+    document.getElementById('sideDot').className = 'dot ' + (s.active_scans.length > 0 ? 'busy' : st.dot);
+    document.getElementById('sideStatusText').textContent = s.active_scans.length > 0 ? 'Läuft · Scannt' : `${s.server_name}`;
+    document.getElementById('sideUptime').textContent = isRunning
+      ? `Online · Port ${s.port} · ${fmtUptime(s.uptime_secs)}`
+      : (s.server_state === 'error' ? 'Startfehler' : st.label);
+
+    const topBadge = document.getElementById('topStatusBadge');
+    topBadge.className = 'badge ' + st.badge;
+    topBadge.textContent = st.label;
+
+    const btnSS = document.getElementById('btnStartStop');
+    btnSS.textContent = isRunning ? 'Stoppen' : 'Starten';
+    btnSS.className = 'btn sm ' + (isRunning ? '' : 'primary');
+    btnSS.disabled = isBusy;
+    document.getElementById('btnRestart').disabled = isBusy;
+    document.getElementById('btnScanAll').disabled = !isRunning || isBusy;
+
+    // Log count badges
+    const errCnt = (s.log_counts && s.log_counts.visible_error_count) || 0;
+    const warnCnt = (s.log_counts && s.log_counts.visible_warn_count) || 0;
+    const navBadge = document.getElementById('navLogBadge');
+    if (errCnt > 0) {
+      navBadge.style.display = 'inline-flex';
+      navBadge.className = 'badge err';
+      navBadge.textContent = errCnt + ' Err';
+    } else if (warnCnt > 0) {
+      navBadge.style.display = 'inline-flex';
+      navBadge.className = 'badge warn';
+      navBadge.textContent = warnCnt + ' Warn';
+    } else {
+      navBadge.style.display = 'none';
+    }
+    document.getElementById('cntAll').textContent = (s.log_counts && s.log_counts.buffered) || 0;
+    document.getElementById('cntErr').textContent = errCnt;
+    document.getElementById('cntWarn').textContent = warnCnt;
+
+    // Error Banner
+    const errBanner = document.getElementById('errorBanner');
+    if (s.server_state === 'error' && s.server_error) {
+      errBanner.style.display = 'flex';
+      document.getElementById('errorBannerTitle').textContent = 'Server konnte nicht gestartet werden';
+      document.getElementById('errorBannerMsg').textContent = s.server_error;
+    } else if (errCnt > 0) {
+      errBanner.style.display = 'flex';
+      document.getElementById('errorBannerTitle').textContent = `${errCnt} Fehler im aktuellen Server-Log`;
+      document.getElementById('errorBannerMsg').textContent = 'Öffne das Live-Log für genaue Details zur Ursache.';
+    } else {
+      errBanner.style.display = 'none';
+    }
+
+    // Active Scan Banner
+    const scanBanner = document.getElementById('scanBanner');
+    if (s.active_scans && s.active_scans.length > 0) {
+      scanBanner.style.display = 'flex';
+      const first = s.active_scans[0];
+      const pct = first.files_total > 0 ? Math.min(100, Math.round((first.files_processed / first.files_total) * 100)) : 12;
+      document.getElementById('scanBannerText').textContent =
+        `Scannt "${first.source_name}" (${first.phase}): ${fmtNum(first.files_processed)} / ${fmtNum(first.files_total)} Dateien (+${fmtNum(first.files_added)} neu)` +
+        (s.active_scans.length > 1 ? ` · +${s.active_scans.length - 1} weitere` : '');
+      document.getElementById('scanBannerPct').textContent = first.files_total > 0 ? `${pct}%` : 'läuft...';
+      document.getElementById('scanBannerBar').style.width = `${pct}%`;
+    } else {
+      scanBanner.style.display = 'none';
+    }
+
+    // KPI 1: Status
+    document.getElementById('kpiPortBadge').textContent = ':' + s.port;
+    document.getElementById('kpiPortBadge').className = 'badge ' + (isRunning ? 'ok' : '');
+    document.getElementById('kpiStatusVal').textContent = isRunning ? `Online · ${fmtUptime(s.uptime_secs)}` : st.label;
+    document.getElementById('kpiStatusSub').textContent = isRunning
+      ? `${s.bind_addr || '0.0.0.0:' + s.port} · ${s.mdns_active ? 'mDNS aktiv' : 'mDNS aus'}`
+      : 'HTTP-Server ist nicht aktiv';
+
+    // KPI 2: Library
+    if (s.stats) {
+      document.getElementById('kpiSizeBadge').textContent = fmtBytes(s.stats.total_size_bytes);
+      document.getElementById('kpiItemsVal').textContent = `${fmtNum(s.stats.total_items)} Titel`;
+      document.getElementById('kpiFilesSub').textContent =
+        `${fmtNum(s.stats.online_files)} Online · ${fmtNum(s.stats.offline_files)} Offline`;
+    } else {
+      document.getElementById('kpiSizeBadge').textContent = '–';
+      document.getElementById('kpiItemsVal').textContent = '–';
+      document.getElementById('kpiFilesSub').textContent = isRunning ? 'Wird geladen...' : 'Server gestoppt';
+    }
+
+    // KPI 3: Hardware & HLS
+    const hlsCount = (s.hls_sessions && s.hls_sessions.length) || 0;
+    const hlsBadge = document.getElementById('kpiHlsBadge');
+    hlsBadge.textContent = `${hlsCount} HLS`;
+    hlsBadge.className = 'badge ' + (hlsCount > 0 ? 'info' : '');
+    if (s.hardware) {
+      document.getElementById('kpiHwVal').textContent = s.hardware.preferred_h264_encoder || 'libx264';
+      document.getElementById('kpiHwSub').textContent =
+        `FFmpeg: ${s.hardware.ffmpeg_available ? 'OK' : 'Fehlt'} · FFprobe: ${s.hardware.ffprobe_available ? 'OK' : 'Fehlt'}`;
+    } else {
+      document.getElementById('kpiHwVal').textContent = '–';
+      document.getElementById('kpiHwSub').textContent = 'Wird beim Serverstart erkannt';
+    }
+
+    // KPI 4: Sources
+    const totalSrc = (s.sources && s.sources.length) || 0;
+    const onlineSrc = (s.sources || []).filter(x => x.is_online).length;
+    document.getElementById('kpiSrcVal').textContent = `${onlineSrc} / ${totalSrc} Online`;
+    document.getElementById('kpiSrcSub').textContent = s.diagnostics.watch_enabled
+      ? 'Echtzeit-Überwachung aktiv'
+      : 'Watcher deaktiviert';
+    const wBadge = document.getElementById('kpiWatchBadge');
+    wBadge.textContent = s.diagnostics.watch_enabled ? 'Watcher' : 'Manuell';
+    wBadge.className = 'badge ' + (s.diagnostics.watch_enabled ? 'ok' : '');
+
+    // Pairing URLs & QR
+    const mdnsB = document.getElementById('mdnsBadge');
+    mdnsB.textContent = s.mdns_active ? 'mDNS aktiv' : 'Direkt-IP';
+    mdnsB.className = 'badge ' + (s.mdns_active ? 'ok' : '');
+
+    const urlSig = JSON.stringify([s.local_url, s.lan_urls]);
+    renderIfChanged('urls', urlSig, () => {
+      const list = document.getElementById('urlList');
+      const items = [{ tag: 'Dieser PC (Lokal)', url: s.local_url }];
+      (s.lan_urls || []).forEach((u, idx) => {
+        items.push({
+          tag: idx === 0 ? 'Smart-TV / Handy (Primäres LAN)' : `Weitere Schnittstelle #${idx + 1}`,
+          url: u,
+        });
+      });
+      list.innerHTML = items.map(it => `
+        <div class="url-row">
+          <div class="url-meta">
+            <div class="url-tag">${esc(it.tag)}</div>
+            <div class="url-val">${esc(it.url)}</div>
+          </div>
+          <div class="url-actions">
+            <button class="btn sm" data-copy-url="${esc(it.url)}">Kopieren</button>
+            <button class="btn sm" data-open-url="${esc(it.url)}">Öffnen</button>
+          </div>
+        </div>
+      `).join('');
+    });
+
+    renderIfChanged('qr', s.qr_svg || 'none', () => {
+      const qrFrame = document.getElementById('qrFrame');
+      if (s.qr_svg) {
+        qrFrame.innerHTML = s.qr_svg;
+      } else {
+        qrFrame.innerHTML = '<span style="color:#64748b;font-size:11px">Offline</span>';
+      }
+    });
+
+    // Clients & HTTP metrics
+    const m = s.metrics || {};
+    document.getElementById('httpStatsSub').textContent =
+      `${fmtNum(m.requests_total)} Anfragen · ${m.active_requests || 0} aktiv · ${m.requests_4xx || 0}× 4xx · ${m.requests_5xx || 0}× 5xx`;
+    const httpErrBadge = document.getElementById('httpErrBadge');
+    const err5 = m.requests_5xx || 0;
+    httpErrBadge.textContent = err5 > 0 ? `${err5} Server-Fehler` : 'HTTP OK';
+    httpErrBadge.className = 'badge ' + (err5 > 0 ? 'err' : 'ok');
+
+    const clientsSig = JSON.stringify(m.clients || []);
+    renderIfChanged('clients', clientsSig, () => {
+      const tbody = document.getElementById('clientsBody');
+      const rows = m.clients || [];
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty-state">Noch keine Client-Anfragen seit Start.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.slice(0, 14).map(c => {
+        const stCls = c.last_status >= 500 ? 'err' : (c.last_status >= 400 ? 'warn' : 'ok');
+        return `
+          <tr>
+            <td>
+              <div style="font-weight:700;color:var(--text)">${esc(c.device_label)}</div>
+              <div class="mono" style="color:var(--text-muted);font-size:11px">${esc(c.ip)}</div>
+            </td>
+            <td class="mono path-cell" title="${esc(c.last_path)}">${esc(c.last_path)}</td>
+            <td><span class="badge ${stCls}">${c.last_status}</span></td>
+            <td style="white-space:nowrap">
+              <div>${esc(fmtAgo(c.last_seen_ms))}</div>
+              <div style="font-size:11px;color:var(--text-muted)">${fmtNum(c.request_count)} Req.</div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    });
+
+    // Tab 3: Sources
+    const srcSig = JSON.stringify(s.sources || []);
+    renderIfChanged('sources', srcSig, () => {
+      const el = document.getElementById('sourcesList');
+      const srcs = s.sources || [];
+      if (srcs.length === 0) {
+        el.innerHTML = '<div class="empty-state">Keine Speicherquellen registriert.</div>';
+        return;
+      }
+      el.innerHTML = srcs.map(src => `
+        <div class="source-item">
+          <div class="source-main">
+            <div class="source-title-row">
+              <span class="badge ${src.is_online ? 'ok' : 'err'}">${src.is_online ? 'Online' : 'Offline'}</span>
+              <span class="source-name">${esc(src.name)}</span>
+              <span class="badge">${esc(src.library_type)}</span>
+              <span class="badge">${src.is_hdd ? 'HDD' : 'SSD'}</span>
+              <span class="badge">${src.watch_enabled ? 'Watcher' : 'Manuell'}</span>
+            </div>
+            <div class="source-path">${esc(src.root_path)} · Letzter Scan: ${esc(fmtUnixSec(src.last_scan_finished_at))}</div>
+            ${src.last_scan_error ? `<div class="source-err">Fehler: ${esc(src.last_scan_error)}</div>` : ''}
+          </div>
+          <div class="source-actions">
+            <button class="btn sm" data-scan-src="${esc(src.id)}">Scannen</button>
+            <button class="btn sm" data-open-src="${esc(src.root_path)}">Ordner</button>
+          </div>
+        </div>
+      `).join('');
+    });
+
+    document.getElementById('btnDiagScanAll').disabled = !isRunning || isBusy;
+    document.getElementById('btnDiagReparse').disabled = !isRunning || isBusy;
+
+    // Tab 3: Active HLS Sessions
+    const hlsSig = JSON.stringify(s.hls_sessions || []);
+    renderIfChanged('hls', hlsSig, () => {
+      const hls = s.hls_sessions || [];
+      const hlsB = document.getElementById('hlsCountBadge');
+      hlsB.textContent = `${hls.length} aktiv`;
+      hlsB.className = 'badge ' + (hls.length > 0 ? 'info' : '');
+      const el = document.getElementById('hlsList');
+      if (hls.length === 0) {
+        el.innerHTML = '<div class="empty-state">Keine aktiven Transcoding-Sessions (Direktwiedergabe oder Leerlauf).</div>';
+        return;
+      }
+      el.innerHTML = `<table><thead><tr><th>Datei</th><th>Modus</th><th>Encoder</th><th>Laufzeit / Leerlauf</th><th></th></tr></thead><tbody>` +
+        hls.map(h => `
+          <tr>
+            <td><strong>${esc(h.source_name)}</strong></td>
+            <td><span class="badge info">${esc(h.mode)}</span></td>
+            <td class="mono">${esc(h.encoder)}</td>
+            <td>${h.age_secs}s · Leerlauf ${h.idle_secs}s</td>
+            <td style="text-align:right"><button class="btn sm danger" data-stop-hls="${esc(h.session_id)}">Stoppen</button></td>
+          </tr>
+        `).join('') + `</tbody></table>`;
+    });
+
+    // Tab 3: System Diagnostics
+    const diagSig = JSON.stringify([s.diagnostics, s.hardware, s.server_id]);
+    renderIfChanged('diag', diagSig, () => {
+      const d = s.diagnostics;
+      const hw = s.hardware;
+      const rows = [
+        { k: 'Konfigurationsdatei', v: d.config_path, btn: 'config' },
+        { k: 'SQLite-Datenbank (' + fmtBytes(d.db_size_bytes) + ')', v: d.db_path, btn: 'data' },
+        { k: 'SSD-Cache-Verzeichnis', v: d.cache_dir, btn: null },
+        { k: 'Log-Datei (' + fmtBytes(d.log_file_size_bytes) + ')', v: d.log_file_path || '–', btn: 'logs' },
+        { k: 'Server-ID', v: s.server_id || '–', btn: null },
+        { k: 'H.264 / HEVC Encoder', v: hw ? `${(hw.h264_encoders || []).join(', ')} | ${(hw.hevc_encoders || []).join(', ')}` : '–', btn: null },
+      ];
+      document.getElementById('diagGrid').innerHTML = rows.map(r => `
+        <div class="diag-item">
+          <div class="diag-text">
+            <div class="diag-k">${esc(r.k)}</div>
+            <div class="diag-v" title="${esc(r.v)}">${esc(r.v)}</div>
+          </div>
+          ${r.btn ? `<button class="btn sm" data-open-target="${r.btn}">Öffnen</button>` : ''}
+        </div>
+      `).join('');
+    });
+
+    // Tab 4: Settings
+    const as = s.autostart || {};
+    const chkAs = document.getElementById('chkAutostart');
+    if (chkAs.checked !== !!as.enabled) chkAs.checked = !!as.enabled;
+    const asBadge = document.getElementById('autostartBadge');
+    asBadge.textContent = as.enabled ? 'Autostart aktiv' : 'Deaktiviert';
+    asBadge.className = 'badge ' + (as.enabled ? 'ok' : '');
+    document.getElementById('autostartCmdPreview').textContent = as.command ? `Registry: ${as.command}` : 'Nicht im Windows-Autostart eingetragen.';
+
+    const p = s.prefs || {};
+    const chkMin = document.getElementById('chkMinToTray');
+    if (chkMin.checked !== !!p.minimize_to_tray_on_close) chkMin.checked = !!p.minimize_to_tray_on_close;
+    const chkStartMin = document.getElementById('chkStartMin');
+    if (chkStartMin.checked !== !!p.start_minimized) chkStartMin.checked = !!p.start_minimized;
+  }
+
+  function logMatches(entry) {
+    if (logFilterLevel !== 'all' && entry.level !== logFilterLevel) return false;
+    if (logSearchText) {
+      const q = logSearchText.toLowerCase();
+      if (
+        !entry.message.toLowerCase().includes(q) &&
+        !entry.target.toLowerCase().includes(q) &&
+        !entry.level.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function buildLogRowEl(entry) {
+    const row = document.createElement('div');
+    const extraCls = entry.level === 'ERROR' ? ' is-error' : (entry.level === 'WARN' ? ' is-warn' : '');
+    row.className = 'log-row' + extraCls;
+
+    const t = document.createElement('span');
+    t.className = 'log-time';
+    t.textContent = entry.time_str;
+
+    const l = document.createElement('span');
+    l.className = 'log-lvl lvl-' + entry.level;
+    l.textContent = entry.level;
+
+    const tg = document.createElement('span');
+    tg.className = 'log-target';
+    tg.title = entry.target;
+    tg.textContent = entry.target;
+
+    const m = document.createElement('span');
+    m.className = 'log-msg';
+    m.textContent = entry.message;
+
+    row.append(t, l, tg, m);
+    return row;
+  }
+
+  function renderAllLogs() {
+    const vp = document.getElementById('logViewport');
+    const filtered = allLogs.filter(logMatches);
+    if (filtered.length === 0) {
+      vp.innerHTML = '<div class="empty-state">Keine passenden Log-Einträge.</div>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    const slice = filtered.slice(-1500);
+    for (let i = 0; i < slice.length; i++) {
+      frag.appendChild(buildLogRowEl(slice[i]));
+    }
+    vp.innerHTML = '';
+    vp.appendChild(frag);
+    if (autoScroll && !logPaused) {
+      vp.scrollTop = vp.scrollHeight;
+    }
+  }
+
+  window.__lhmcUpdate = function(s) {
+    renderSnapshot(s);
+  };
+
+  window.__lhmcSetLogs = function(res) {
+    allLogs = (res && res.entries) ? res.entries : [];
+    renderAllLogs();
+  };
+
+  window.__lhmcAppendLogs = function(res) {
+    if (!res || !res.entries || res.entries.length === 0) return;
+    const seenLast = allLogs.length > 0 ? allLogs[allLogs.length - 1].id : 0;
+    const fresh = res.entries.filter(e => e.id > seenLast);
+    if (fresh.length === 0) return;
+
+    for (let i = 0; i < fresh.length; i++) {
+      allLogs.push(fresh[i]);
+    }
+    if (allLogs.length > 3000) {
+      allLogs = allLogs.slice(-3000);
+    }
+    if (logPaused) return;
+
+    const vp = document.getElementById('logViewport');
+    const matching = fresh.filter(logMatches);
+    if (matching.length === 0) return;
+    const empty = vp.querySelector('.empty-state');
+    if (empty) vp.innerHTML = '';
+
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < matching.length; i++) {
+      frag.appendChild(buildLogRowEl(matching[i]));
+    }
+    vp.appendChild(frag);
+    while (vp.children.length > 1500) {
+      vp.removeChild(vp.firstChild);
+    }
+    if (autoScroll && activeTab === 'logs') {
+      vp.scrollTop = vp.scrollHeight;
+    }
+  };
+
+  window.__lhmcToast = function(payload) {
+    if (payload && payload.message) {
+      showToast(payload.kind || 'info', payload.message);
+    }
+  };
+
+  // Event bindings
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById('btnStartStop').addEventListener('click', () => {
+    if (snap && snap.server_state === 'running') post({ action: 'stop_server' });
+    else post({ action: 'start_server' });
+  });
+  document.getElementById('btnRestart').addEventListener('click', () => post({ action: 'restart_server' }));
+  document.getElementById('btnScanAll').addEventListener('click', () => post({ action: 'scan_all' }));
+  document.getElementById('btnThemeToggle').addEventListener('click', () => {
+    const next = (snap && snap.prefs && snap.prefs.theme === 'light') ? 'dark' : 'light';
+    applyTheme(next);
+    post({ action: 'set_prefs', theme: next });
+  });
+
+  document.getElementById('btnSideOpenWeb').addEventListener('click', () => post({ action: 'open_web' }));
+  document.getElementById('btnSideHideTray').addEventListener('click', () => post({ action: 'hide_to_tray' }));
+  document.getElementById('btnSideQuit').addEventListener('click', () => {
+    document.getElementById('quitModal').classList.add('open');
+  });
+
+  document.getElementById('btnBannerLogs').addEventListener('click', () => switchTab('logs'));
+  document.getElementById('btnBannerRestart').addEventListener('click', () => post({ action: 'restart_server' }));
+
+  document.getElementById('btnDiagScanAll').addEventListener('click', () => post({ action: 'scan_all' }));
+  document.getElementById('btnDiagReparse').addEventListener('click', () => post({ action: 'reparse_library' }));
+
+  // Delegated clicks for URLs, sources, HLS, diagnostics
+  document.addEventListener('click', (e) => {
+    const copyUrl = e.target.closest('[data-copy-url]');
+    if (copyUrl) {
+      post({ action: 'copy_text', text: copyUrl.dataset.copyUrl, toast: 'Adresse kopiert: ' + copyUrl.dataset.copyUrl });
+      return;
+    }
+    const openUrl = e.target.closest('[data-open-url]');
+    if (openUrl) {
+      post({ action: 'open_url', url: openUrl.dataset.openUrl });
+      return;
+    }
+    const scanSrc = e.target.closest('[data-scan-src]');
+    if (scanSrc) {
+      post({ action: 'scan_source', source_id: scanSrc.dataset.scanSrc });
+      return;
+    }
+    const openSrc = e.target.closest('[data-open-src]');
+    if (openSrc) {
+      post({ action: 'open_path', target: 'source:' + openSrc.dataset.openSrc });
+      return;
+    }
+    const stopHls = e.target.closest('[data-stop-hls]');
+    if (stopHls) {
+      post({ action: 'stop_hls', session_id: stopHls.dataset.stopHls });
+      return;
+    }
+    const openTarget = e.target.closest('[data-open-target]');
+    if (openTarget) {
+      post({ action: 'open_path', target: openTarget.dataset.openTarget });
+    }
+  });
+
+  // Log filters & controls
+  document.querySelectorAll('.pill-btn[data-lvl]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      logFilterLevel = btn.dataset.lvl;
+      document.querySelectorAll('.pill-btn[data-lvl]').forEach(b => b.classList.toggle('active', b === btn));
+      renderAllLogs();
+    });
+  });
+
+  document.getElementById('logSearch').addEventListener('input', (e) => {
+    logSearchText = e.target.value.trim();
+    renderAllLogs();
+  });
+
+  const vp = document.getElementById('logViewport');
+  const btnAS = document.getElementById('btnAutoScroll');
+  vp.addEventListener('scroll', () => {
+    const nearBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight < 36;
+    if (!nearBottom && autoScroll) {
+      autoScroll = false;
+      btnAS.classList.remove('active-toggle');
+    } else if (nearBottom && !autoScroll) {
+      autoScroll = true;
+      btnAS.classList.add('active-toggle');
+    }
+  });
+
+  btnAS.addEventListener('click', () => {
+    autoScroll = !autoScroll;
+    btnAS.classList.toggle('active-toggle', autoScroll);
+    if (autoScroll) vp.scrollTop = vp.scrollHeight;
+  });
+
+  const btnPause = document.getElementById('btnLogPause');
+  btnPause.addEventListener('click', () => {
+    logPaused = !logPaused;
+    btnPause.classList.toggle('active-toggle', logPaused);
+    btnPause.textContent = logPaused ? '▶ Fortsetzen' : '⏸ Pausieren';
+    if (!logPaused) renderAllLogs();
+  });
+
+  document.getElementById('btnCopyLogs').addEventListener('click', () => {
+    post({ action: 'copy_logs', level: logFilterLevel, query: logSearchText });
+  });
+  document.getElementById('btnOpenLogFile').addEventListener('click', () => {
+    post({ action: 'open_path', target: 'log_file' });
+  });
+  document.getElementById('btnClearLogs').addEventListener('click', () => {
+    post({ action: 'clear_logs' });
+  });
+
+  // Settings
+  document.getElementById('chkAutostart').addEventListener('change', (e) => {
+    post({ action: 'set_autostart', enabled: !!e.target.checked });
+  });
+  document.getElementById('chkMinToTray').addEventListener('change', (e) => {
+    post({ action: 'set_prefs', minimize_to_tray_on_close: !!e.target.checked });
+  });
+  document.getElementById('chkStartMin').addEventListener('change', (e) => {
+    post({ action: 'set_prefs', start_minimized: !!e.target.checked });
+  });
+  document.querySelectorAll('[data-theme-choice]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const t = btn.dataset.themeChoice;
+      applyTheme(t);
+      post({ action: 'set_prefs', theme: t });
+    });
+  });
+
+  document.getElementById('btnOpenConfig').addEventListener('click', () => post({ action: 'open_path', target: 'config' }));
+  document.getElementById('btnOpenData').addEventListener('click', () => post({ action: 'open_path', target: 'data' }));
+  document.getElementById('btnOpenLogsDir').addEventListener('click', () => post({ action: 'open_path', target: 'logs' }));
+
+  // Quit Modal
+  const quitModal = document.getElementById('quitModal');
+  document.getElementById('btnQuitCancel').addEventListener('click', () => quitModal.classList.remove('open'));
+  document.getElementById('btnQuitHide').addEventListener('click', () => {
+    quitModal.classList.remove('open');
+    post({ action: 'hide_to_tray' });
+  });
+  document.getElementById('btnQuitConfirm').addEventListener('click', () => {
+    quitModal.classList.remove('open');
+    post({ action: 'quit_app' });
+  });
+  quitModal.addEventListener('click', (e) => {
+    if (e.target === quitModal) quitModal.classList.remove('open');
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && quitModal.classList.contains('open')) {
+      quitModal.classList.remove('open');
+    } else if (e.altKey && e.key === '1') {
+      e.preventDefault();
+      switchTab('overview');
+    } else if (e.altKey && e.key === '2') {
+      e.preventDefault();
+      switchTab('logs');
+    } else if (e.altKey && e.key === '3') {
+      e.preventDefault();
+      switchTab('diagnostics');
+    } else if (e.altKey && e.key === '4') {
+      e.preventDefault();
+      switchTab('settings');
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      switchTab('logs');
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'f' && activeTab === 'logs') {
+      e.preventDefault();
+      document.getElementById('logSearch').focus();
+    }
+  });
+
+  // Signal Rust controller that WebView DOM + handlers are ready
+  post({ action: 'ready' });
+})();
+</script>
+</body>
+</html>

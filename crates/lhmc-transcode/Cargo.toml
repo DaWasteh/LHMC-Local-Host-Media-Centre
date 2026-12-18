@@ -1,0 +1,17 @@
+[package]
+name = "lhmc-transcode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+lhmc-db = { path = "../lhmc-db" }
+lhmc-parser = { path = "../lhmc-parser" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true

@@ -1,0 +1,277 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build & publish (e.g. v0.0.5)"
+        required: true
+        type: string
+      draft:
+        description: "Publish as draft release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  verify:
+    name: Verify Tag & Package Versions
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: check
+        name: Validate tag matches workspace & client versions
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          fi
+          VERSION="${TAG#v}"
+          python3 - "$VERSION" <<'PY'
+          import json, pathlib, re, sys, tomllib
+
+          expected = sys.argv[1]
+          cargo = tomllib.loads(pathlib.Path("Cargo.toml").read_text(encoding="utf-8"))
+          ws_ver = cargo["workspace"]["package"]["version"]
+          assert ws_ver == expected, f"Cargo.toml {ws_ver} != tag {expected}"
+
+          web_ver = json.loads(pathlib.Path("apps/lhmc_web/package.json").read_text(encoding="utf-8"))["version"]
+          assert web_ver == expected, f"package.json {web_ver} != tag {expected}"
+
+          webos_ver = json.loads(pathlib.Path("apps/lhmc_web/webos/appinfo.json").read_text(encoding="utf-8"))["version"]
+          assert webos_ver == expected, f"appinfo.json {webos_ver} != tag {expected}"
+
+          gradle = pathlib.Path("apps/lhmc_android/app/build.gradle.kts").read_text(encoding="utf-8")
+          m = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
+          assert m and m.group(1) == expected, f"Android versionName != tag {expected}"
+
+          print(f"Verified all versions match {expected}")
+          PY
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.label }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            runner: windows-latest
+            artifact: LHMC-Windows-x64.zip
+          - label: Linux x64
+            runner: ubuntu-24.04
+            artifact: LHMC-Linux-x64.tar.gz
+          - label: macOS arm64
+            runner: macos-15
+            artifact: LHMC-macOS-arm64.tar.gz
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux GUI & WebKitGTK dev packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libayatana-appindicator3-dev libxdo-dev
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/lhmc_web/package-lock.json
+
+      - name: Build embedded Web UI
+        working-directory: apps/lhmc_web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: swatinem/rust-cache@v2
+
+      - name: Build release binaries
+        run: cargo build --release --locked -p lhmc-server -p lhmc-core -p lhmc-hub
+
+      - name: Package Windows release zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = "stage\LHMC"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target\release\lhmc-server.exe $stage\
+          Copy-Item target\release\lhmc-core.exe $stage\
+          Copy-Item target\release\lhmc-hub.exe $stage\
+          Copy-Item Start.bat, Stop.bat, Hub.bat, lhmc.example.toml, README.md, LICENSE, CHANGELOG.md $stage\
+          & "$stage\lhmc-core.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "lhmc-core.exe --version failed" }
+          Compress-Archive -Path $stage -DestinationPath "${{ matrix.artifact }}" -Force
+
+      - name: Package Unix release tarball
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          STAGE="stage/LHMC"
+          mkdir -p "${STAGE}"
+          cp target/release/lhmc-server target/release/lhmc-core target/release/lhmc-hub "${STAGE}/"
+          cp lhmc.example.toml README.md LICENSE CHANGELOG.md "${STAGE}/"
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            cp scripts/linux/start-lhmc.sh scripts/linux/stop-lhmc.sh "${STAGE}/"
+            chmod +x "${STAGE}/start-lhmc.sh" "${STAGE}/stop-lhmc.sh"
+          fi
+          chmod +x "${STAGE}/lhmc-server" "${STAGE}/lhmc-core" "${STAGE}/lhmc-hub"
+          "${STAGE}/lhmc-core" --version
+          tar -czf "${{ matrix.artifact }}" -C stage LHMC
+
+      - name: Upload platform archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+
+  build-clients:
+    name: Build Android APK & LG webOS IPK
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build LG webOS TV .ipk
+        run: |
+          set -euo pipefail
+          node apps/lhmc_web/webos/build-ipk.mjs
+          cp "apps/lhmc_web/webos/dist/com.lhmc.mediacentre_${{ needs.verify.outputs.version }}_all.ipk" .
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build Android Release APK
+        working-directory: apps/lhmc_android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "../../LHMC-${{ needs.verify.outputs.tag }}-android.apk"
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: LHMC-${{ needs.verify.outputs.tag }}-android.apk
+          path: LHMC-${{ needs.verify.outputs.tag }}-android.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload LG webOS IPK
+        uses: actions/upload-artifact@v7
+        with:
+          name: com.lhmc.mediacentre_${{ needs.verify.outputs.version }}_all.ipk
+          path: com.lhmc.mediacentre_${{ needs.verify.outputs.version }}_all.ipk
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: [verify, build-desktop, build-clients]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate & verify SHA256SUMS.txt
+        working-directory: release-assets
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          VER: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          FILES=(
+            "LHMC-Windows-x64.zip"
+            "LHMC-Linux-x64.tar.gz"
+            "LHMC-macOS-arm64.tar.gz"
+            "LHMC-${TAG}-android.apk"
+            "com.lhmc.mediacentre_${VER}_all.ipk"
+          )
+          for f in "${FILES[@]}"; do
+            test -s "$f" || { echo "Missing or empty asset: $f" >&2; exit 1; }
+          done
+          sha256sum "${FILES[@]}" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.verify.outputs.tag }}
+          name: LHMC ${{ needs.verify.outputs.tag }}
+          draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft == true }}
+          prerelease: ${{ contains(needs.verify.outputs.version, '-') }}
+          make_latest: ${{ !contains(needs.verify.outputs.version, '-') }}
+          generate_release_notes: true
+          files: |
+            release-assets/LHMC-Windows-x64.zip
+            release-assets/LHMC-Linux-x64.tar.gz
+            release-assets/LHMC-macOS-arm64.tar.gz
+            release-assets/LHMC-${{ needs.verify.outputs.tag }}-android.apk
+            release-assets/com.lhmc.mediacentre_${{ needs.verify.outputs.version }}_all.ipk
+            release-assets/SHA256SUMS.txt
+          body: |
+            ## LHMC – Local Host Media Centre ${{ needs.verify.outputs.tag }}
+
+            100 % lokale Medien-Plattform für eigene Filme, Serien, Anime, Musik, E-Books, Hörbücher & Kamera-RAW-Fotos — vorgefertigte Downloads für Desktop, Smartphone & Smart-TV.
+
+            | Plattform | Datei | Start / Installation |
+            | --- | --- | --- |
+            | **Windows 10/11 (x64)** | `LHMC-Windows-x64.zip` | Entpacken, `lhmc.example.toml` → `lhmc.toml` kopieren & `Start.bat` starten (`lhmc-server.exe` Tray-App + `Hub.bat`) |
+            | **Linux (x64)** | `LHMC-Linux-x64.tar.gz` | `tar -xzf LHMC-Linux-x64.tar.gz && cd LHMC && ./start-lhmc.sh` (oder `./lhmc-server` / `./lhmc-hub`) |
+            | **macOS Apple Silicon (arm64)** | `LHMC-macOS-arm64.tar.gz` | Entpacken & `./lhmc-core --config lhmc.toml` oder `./lhmc-server` starten |
+            | **Android & Android TV** | `LHMC-${{ needs.verify.outputs.tag }}-android.apk` | Direkt installieren (mDNS Auto-Discovery findet den LHMC-Server automatisch im WLAN) |
+            | **LG webOS Smart-TV (4.5 – 23+)** | `com.lhmc.mediacentre_${{ needs.verify.outputs.version }}_all.ipk` | Installation per webOS Dev Manager oder CLI ([Anleitung](https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/blob/main/apps/lhmc_web/webos/INSTALL_LG_TV.md)) |
+            | **Prüfsummen** | `SHA256SUMS.txt` | `sha256sum -c SHA256SUMS.txt` |
+
+            > **macOS Gatekeeper Hinweis:** Community-Builds sind nicht mit einer Apple Developer ID notarisiert. Beim ersten Start Rechtsklick → *Öffnen* nutzen oder unter *Systemeinstellungen → Datenschutz & Sicherheit* freigeben.
+
+            Alle Änderungen im Detail findest du im [CHANGELOG.md](https://github.com/DaWasteh/LHMC-Local-Host-Media-Centre/blob/main/CHANGELOG.md).
